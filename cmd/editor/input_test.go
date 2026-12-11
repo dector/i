@@ -47,6 +47,71 @@ func TestAppendAndDeleteKeys(t *testing.T) {
 	}
 }
 
+func TestEnterSequencesAutoIndent(t *testing.T) {
+	for _, tc := range []struct {
+		name, sequence string
+		mod            tcell.ModMask
+	}{
+		{"Enter", "\r", tcell.ModNone},
+		{"Herdr Shift+Enter", "\x1b[27;2;13~", tcell.ModShift},
+		{"Kitty Shift+Enter", "\x1b[13;2u", tcell.ModShift},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("TERM", "xterm-256color")
+			// Use the same raw input decoder as the live terminal backend.
+			events := make(chan tcell.Event, 32)
+			tcell.NewInputProcessor(events).ScanUTF8([]byte(tc.sequence))
+			if got := len(events); got != 1 {
+				t.Fatalf("decoder produced %d events; want one Enter event", got)
+			}
+			event := <-events
+			enter, ok := event.(*tcell.EventKey)
+			if !ok || enter.Key() != tcell.KeyEnter || enter.Modifiers() != tc.mod {
+				t.Fatalf("decoder produced %v; want Enter with modifiers %v", event, tc.mod)
+			}
+
+			const before = "\t  one"
+			e, _ := editorWithScreen(t, before, 20, 4)
+			e.key(tcell.NewEventKey(tcell.KeyRune, 'A', tcell.ModNone))
+			e.key(tcell.NewEventKey(tcell.KeyRune, ':', tcell.ModNone))
+			e.key(enter)
+			if got := e.view.Cursor(); got != (core.Position{Line: 1, Byte: 3}) {
+				t.Fatalf("cursor = %+v; want it after the copied indentation", got)
+			}
+			e.key(tcell.NewEventKey(tcell.KeyRune, 'x', tcell.ModNone))
+			e.key(tcell.NewEventKey(tcell.KeyEsc, 0, tcell.ModNone))
+			assertBufferText(t, e, "\t  one:\n\t  x")
+			e.key(tcell.NewEventKey(tcell.KeyRune, 'u', tcell.ModNone))
+			assertBufferText(t, e, before)
+		})
+	}
+}
+
+func TestOpenLineAutoIndent(t *testing.T) {
+	const before = "\t  one\nnext"
+	for _, tc := range []struct {
+		key   rune
+		line  int
+		after string
+	}{
+		{'o', 1, "\t  one\n\t  x\nnext"},
+		{'O', 0, "\t  x\n\t  one\nnext"},
+	} {
+		t.Run(string(tc.key), func(t *testing.T) {
+			e, _ := editorWithScreen(t, before, 20, 4)
+			e.key(tcell.NewEventKey(tcell.KeyRune, tc.key, tcell.ModNone))
+			if got := e.view.Cursor(); got != (core.Position{Line: tc.line, Byte: 3}) {
+				t.Fatalf("cursor = %+v; want it after the copied indentation", got)
+			}
+			e.key(tcell.NewEventKey(tcell.KeyRune, 'x', tcell.ModNone))
+			e.key(tcell.NewEventKey(tcell.KeyEsc, 0, tcell.ModNone))
+			assertBufferText(t, e, tc.after)
+			e.key(tcell.NewEventKey(tcell.KeyRune, 'u', tcell.ModNone))
+			assertBufferText(t, e, before)
+		})
+	}
+}
+
 func TestDeleteKeyOnEmptyLine(t *testing.T) {
 	e, _ := editorWithScreen(t, "\nnext", 20, 4)
 	id := e.view.Active()

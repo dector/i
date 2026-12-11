@@ -22,24 +22,45 @@ func (v *View) StartAppend(atEnd bool) error {
 	return nil
 }
 
-// OpenLine inserts a line above or below the cursor and starts Insert mode.
+// InsertNewline splits the current line, carrying over its indentation.
+func (v *View) InsertNewline() error {
+	cursor, line, rev, err := v.readCursor(v.Cursor())
+	if err != nil {
+		return err
+	}
+	// When splitting inside the indentation, the suffix already contains
+	// the whitespace after the cursor.
+	return v.insertAt(cursor, rev, "\n"+leadingIndent(line[:cursor.Byte]))
+}
+
+func leadingIndent(line string) string {
+	i := 0
+	for i < len(line) && (line[i] == ' ' || line[i] == '\t') {
+		i++
+	}
+	return line[:i]
+}
+
+// OpenLine inserts an indented line above or below the cursor and starts Insert mode.
 func (v *View) OpenLine(above bool) error {
 	cursor, line, rev, err := v.readCursor(v.Cursor())
 	if err != nil {
 		return err
 	}
+	indent := leadingIndent(line)
 	at := Position{Line: cursor.Line}
+	text := indent + "\n"
 	if !above {
 		at.Byte = len(line)
+		text = "\n" + indent
+		cursor.Line++
 	}
 	group := new(changeGroup)
-	if _, err := v.session.replace(v.active, rev, at, at, "\n", group); err != nil {
+	if _, err := v.session.replace(v.active, rev, at, at, text, group); err != nil {
 		return err
 	}
-	if !above {
-		at = Position{Line: at.Line + 1}
-	}
-	v.cursors[v.active] = at
+	cursor.Byte = len(indent)
+	v.cursors[v.active] = cursor
 	v.mode, v.change = Insert, group
 	return nil
 }

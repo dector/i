@@ -8,6 +8,32 @@ import (
 	"i/core"
 )
 
+func TestSplitInsideIndentation(t *testing.T) {
+	session, view, id := viewWithText(t, "\t  one")
+	if err := view.MoveMotion(core.ToRight, 1); err != nil {
+		t.Fatal(err)
+	}
+	view.StartInsert()
+	if err := view.InsertNewline(); err != nil {
+		t.Fatal(err)
+	}
+	assertSessionText(t, session, id, "\t\n\t  one")
+	if got := view.Cursor(); got != (core.Position{Line: 1, Byte: 1}) {
+		t.Fatalf("cursor = %+v; want it after the copied tab", got)
+	}
+}
+
+func TestInsertTextKeepsLiteralNewlines(t *testing.T) {
+	session, view, id := viewWithText(t, "\t  one")
+	if err := view.StartAppend(true); err != nil {
+		t.Fatal(err)
+	}
+	if err := view.InsertText("\n two\nthree"); err != nil {
+		t.Fatal(err)
+	}
+	assertSessionText(t, session, id, "\t  one\n two\nthree")
+}
+
 func TestDeleteWordAtLineBreak(t *testing.T) {
 	for _, tc := range []struct{ name, before, after string }{
 		{"keep the current line break", "word  \nnext\n", "\nnext\n"},

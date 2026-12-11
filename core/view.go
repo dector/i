@@ -100,6 +100,10 @@ func (v *View) InsertText(text string) error {
 	if err != nil {
 		return err
 	}
+	return v.insertAt(cursor, rev, text)
+}
+
+func (v *View) insertAt(cursor Position, rev Revision, text string) error {
 	if _, err := v.session.replace(v.active, rev, cursor, cursor, text, v.change); err != nil {
 		return err
 	}

@@ -41,7 +41,7 @@
 | Modes | Normal, Insert, characterwise Visual (`v`), and linewise Visual (`V`). `Esc` returns to Normal. |
 | Movement | `h j k l`, `w e b W E B`, and `0 $`. `b` and `B` move backward to a word start. `gg` and `G` jump to the first and last file lines; `42G` (or `42gg`) jumps to line 42. Lowercase word motions use Vim-style word boundaries; uppercase word motions use runs of non-whitespace. |
 | Scrolling | `Ctrl-d` / `Ctrl-u` for half-page movement; `Ctrl-f` / `Ctrl-b` for full-page movement. |
-| Inserting and replacing | `i` inserts at the cursor, `a` after it, and `A` at the end of the line. `o` / `O` open a line below / above, and `r` replaces one character. |
+| Inserting and replacing | `i` inserts at the cursor, `a` after it, and `A` at the end of the line. `o` / `O` open a line below / above, and `r` replaces one character. Enter in Insert mode and `o` / `O` copy the current indentation. Shift+Enter acts like Enter when the terminal reports it. |
 | Operators | `d` and `c` with supported motions (for example `dw`, `d$`, and `cw`), `dd` and `cc` for whole lines, and `d` or `c` on a Visual selection. `x` deletes a counted number of characters under the cursor without crossing a line break. An operator applies to the range as a single action rather than moving the cursor and then deleting. |
 | Yank and paste | `y`, `yy`, `p`, and `P`, using one unnamed register that distinguishes characterwise from linewise text. |
 | Undo and redo | `u` and `Ctrl-r`. |

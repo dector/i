@@ -36,6 +36,7 @@ const (
 	AppendEnd
 	EnterNormal
 	InsertText
+	InsertNewline
 	DeleteBack
 	Operate
 	ReplaceRune
@@ -81,7 +82,7 @@ func (p *Parser) Feed(mode core.Mode, key Key, char rune) Input {
 	if mode == core.Insert {
 		switch key {
 		case Enter:
-			return Input{Action: InsertText, Text: "\n"}
+			return Input{Action: InsertNewline}
 		case Tab:
 			return Input{Action: InsertText, Text: "\t"}
 		case Backspace:

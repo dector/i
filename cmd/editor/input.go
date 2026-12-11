@@ -45,6 +45,8 @@ func (e *editor) key(event *tcell.EventKey) bool {
 		}
 	case vim.InsertText:
 		err = e.view.InsertText(input.Text)
+	case vim.InsertNewline:
+		err = e.view.InsertNewline()
 	case vim.DeleteBack:
 		err = e.view.Backspace()
 	case vim.Operate:
