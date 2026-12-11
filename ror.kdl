@@ -1,0 +1,5 @@
+default task=run
+
+task run {
+    cmd #"sh -c 'if [ "$#" -eq 0 ]; then set -- README.md; fi; exec go run ./cmd/editor "$@"' editor"#
+}
