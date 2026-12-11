@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -88,6 +89,60 @@ func TestEditNewFile(t *testing.T) {
 	data, err := os.ReadFile(path)
 	if err != nil || string(data) != text {
 		t.Fatalf("new file = %q, error %v; want %q", data, err, text)
+	}
+}
+
+func TestSwitchBufferByName(t *testing.T) {
+	e, _ := editorWithScreen(t, "original", 80, 5)
+	original := e.view.Active()
+	id, err := e.session.OpenFile(filepath.Join(t.TempDir(), "notes draft.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if quit, err := e.runCommand("b notes draft.txt"); quit || err != nil || e.view.Active() != id {
+		t.Fatalf("switch by name = quit %v, error %v, active %d; want buffer %d", quit, err, e.view.Active(), id)
+	}
+	if quit, err := e.runCommand("b notes"); quit || err == nil || e.view.Active() != id {
+		t.Fatalf("partial name = quit %v, error %v, active %d; want no match and buffer %d unchanged", quit, err, e.view.Active(), id)
+	}
+	if quit, err := e.runCommand(fmt.Sprintf("b %d", original)); quit || err != nil || e.view.Active() != original {
+		t.Fatalf("switch by number = quit %v, error %v, active %d; want buffer %d", quit, err, e.view.Active(), original)
+	}
+}
+
+func TestSwitchBufferByAmbiguousName(t *testing.T) {
+	const width = 240
+	e, screen := editorWithScreen(t, "original", width, 5)
+	original := e.view.Active()
+	var ids []core.BufferID
+	for range 2 {
+		id, err := e.session.OpenFile(filepath.Join(t.TempDir(), "main.go"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, id)
+	}
+	for _, r := range ":b main.go" {
+		e.key(tcell.NewEventKey(tcell.KeyRune, r, tcell.ModNone))
+	}
+	e.key(tcell.NewEventKey(tcell.KeyEnter, 0, tcell.ModNone))
+	if e.view.Active() != original {
+		t.Fatal("an ambiguous name switched buffers")
+	}
+	e.draw()
+	if got := screenText(screen, 4, width); !strings.Contains(got, "ambiguous buffer name") {
+		t.Fatalf("status = %q; want an ambiguity message", strings.TrimSpace(got))
+	}
+	matches := e.session.Buffers()[1:]
+	for row, id := range ids {
+		want := fmt.Sprintf("%d %s", id, matches[row].Path)
+		if got := strings.TrimSpace(screenText(screen, row, width)); got != want {
+			t.Errorf("match %d = %q; want %q", row, got, want)
+		}
+	}
+	e.key(tcell.NewEventKey(tcell.KeyEsc, 0, tcell.ModNone))
+	if e.listing != nil {
+		t.Fatal("Esc did not dismiss the match list")
 	}
 }
 

@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"unicode"
@@ -15,8 +16,8 @@ import (
 
 func (e *editor) key(event *tcell.EventKey) bool {
 	e.message = ""
-	if e.listing {
-		e.listing = false
+	if e.listing != nil {
+		e.listing = nil
 		return false
 	}
 	if e.prompt != 0 {
@@ -182,21 +183,17 @@ func (e *editor) runCommand(command string) (bool, error) {
 		return false, nil
 	case "e", "b":
 		var id core.BufferID
+		var err error
 		if name == "e" {
 			if arg == "" {
 				return false, fmt.Errorf("usage: :e <path>")
 			}
-			opened, err := e.session.OpenFile(arg)
-			if err != nil {
-				return false, err
-			}
-			id = opened
+			id, err = e.session.OpenFile(arg)
 		} else {
-			num, err := strconv.ParseUint(arg, 10, 64)
-			if err != nil || num == 0 {
-				return false, fmt.Errorf("usage: :b <number>")
-			}
-			id = core.BufferID(num)
+			id, err = e.resolveBuffer(arg)
+		}
+		if err != nil {
+			return false, err
 		}
 		if err := e.view.Select(id); err != nil {
 			return false, err
@@ -212,7 +209,7 @@ func (e *editor) runCommand(command string) (bool, error) {
 	}
 
 	if name == "ls" {
-		e.listing = true
+		e.listing = e.session.Buffers()
 		return false, nil
 	}
 	if name == "q!" {
@@ -237,4 +234,29 @@ func (e *editor) runCommand(command string) (bool, error) {
 		return false, fmt.Errorf("unsaved buffers: %s", strings.Join(dirty, ", "))
 	}
 	return true, nil
+}
+
+func (e *editor) resolveBuffer(arg string) (core.BufferID, error) {
+	if arg == "" {
+		return 0, fmt.Errorf("usage: :b <number|name>")
+	}
+	if num, err := strconv.ParseUint(arg, 10, 64); err == nil {
+		return core.BufferID(num), nil
+	}
+
+	var matches []core.BufferStatus
+	for _, b := range e.session.Buffers() {
+		if b.Path != "" && filepath.Base(b.Path) == arg {
+			matches = append(matches, b)
+		}
+	}
+	switch len(matches) {
+	case 0:
+		return 0, fmt.Errorf("no open buffer named %q", arg)
+	case 1:
+		return matches[0].ID, nil
+	default:
+		e.listing = matches
+		return 0, fmt.Errorf("ambiguous buffer name; press Esc, then use :b <number>")
+	}
 }

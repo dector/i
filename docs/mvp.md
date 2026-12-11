@@ -27,7 +27,7 @@
 
 ## Files and buffers
 
-- Support multiple open files from the first milestone, with one visible pane. Start with `editor a.go b.go`, `:e <path>` to open a file, `:ls` to list buffers, and `:b <number>` to switch. Switching preserves unsaved text, undo history, and the last cursor position in each file.
+- Support multiple open files from the first milestone, with one visible pane. Start with `editor a.go b.go`, `:e <path>` to open a file, `:ls` to list buffers, and `:b <number|name>` to switch. Names match the exact filename, without its directory. If multiple buffers share a name, list their numbers and paths and leave the active buffer unchanged. Switching preserves unsaved text, undo history, and the last cursor position in each file.
 - Preserve consistent LF or CRLF line endings and whether the file has a final newline. Represent either line-ending style as logical line breaks in the core. Warn before normalizing mixed line endings rather than silently rewriting them.
 - Opening a new path in an existing directory starts an empty buffer without creating a file. An untouched new buffer does not block quitting.
 - `:w` saves the current buffer. On the first save of a new file, refuse to overwrite anything that appeared at the path after opening it. For existing files, check on save for content changes on disk since the file was opened or last saved. If the file changed externally, refuse to overwrite it and keep the unsaved buffer intact.

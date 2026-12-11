@@ -24,7 +24,7 @@ type editor struct {
 	promptCount int
 	command     string
 	message     string
-	listing     bool
+	listing     []core.BufferStatus
 }
 
 func (e *editor) draw() {
@@ -36,9 +36,8 @@ func (e *editor) draw() {
 		return
 	}
 
-	buffers := e.session.Buffers()
-	if e.listing {
-		for y, b := range buffers {
+	if e.listing != nil {
+		for y, b := range e.listing {
 			if y >= height-1 {
 				break
 			}
@@ -48,7 +47,11 @@ func (e *editor) draw() {
 			}
 			e.drawText(y, fmt.Sprintf("%s %d %s%s", active, b.ID, b.Path, dirtyMark(b)), 0, width, tcell.StyleDefault)
 		}
-		e.drawStatus("Buffers — press any key to return", width, height)
+		status := e.message
+		if status == "" {
+			status = "Buffers — press any key to return"
+		}
+		e.drawStatus(status, width, height)
 		return
 	}
 
@@ -77,7 +80,7 @@ func (e *editor) draw() {
 		case core.VisualLine:
 			mode = "VISUAL LINE"
 		}
-		for _, b := range buffers {
+		for _, b := range e.session.Buffers() {
 			if b.ID == id {
 				status = fmt.Sprintf(" %s  [%d] %s%s  %d:%d", mode, id, filepath.Base(b.Path), dirtyMark(b), cursor.Line+1, col+1)
 				break
