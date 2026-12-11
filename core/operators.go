@@ -105,8 +105,10 @@ func (b *Buffer) operatorRange(from Position, op Operator, motion Motion, count 
 		return operatorRange{}, err
 	}
 	switch motion {
-	case ToLeft, ToLineStart:
+	case ToLeft, ToLineStart, PrevWordStart, PrevBigWordStart:
 		r.start, r.cursor = target, target
+	case ToLineNumber, ToLastLine:
+		return b.lineOperatorRange(op, min(from.Line, target.Line), max(from.Line, target.Line)), nil
 	case ToRight:
 		r.end = target
 	case ToLineEnd:

@@ -7,12 +7,12 @@ import (
 )
 
 // ErrInvalidMotion means the requested motion is unknown.
-var ErrInvalidMotion = errors.New("invalid word motion")
+var ErrInvalidMotion = errors.New("invalid motion")
 
 // Motion selects a cursor movement or a linewise operator target.
 type Motion uint8
 
-// WordMotion denotes the four word-boundary motions.
+// WordMotion denotes a word-boundary motion.
 type WordMotion = Motion
 
 const (
@@ -27,6 +27,10 @@ const (
 	ToLineStart
 	ToLineEnd
 	WholeLine
+	PrevWordStart    // b
+	PrevBigWordStart // B
+	ToLineNumber     // gg or counted G; count is a one-based line number
+	ToLastLine       // uncounted G
 )
 
 // WordTarget returns the motion's destination without changing the buffer.
@@ -41,6 +45,8 @@ func (b *Buffer) WordTarget(from Position, motion WordMotion) (Position, error) 
 		return target, nil
 	case WordEnd, BigWordEnd:
 		return b.nextWordEnd(from, motion == BigWordEnd), nil
+	case PrevWordStart, PrevBigWordStart:
+		return b.prevWordStart(from, motion == PrevBigWordStart), nil
 	default:
 		return Position{}, ErrInvalidMotion
 	}
@@ -92,7 +98,7 @@ func (b *Buffer) motionTarget(from Position, motion Motion, count int) (Position
 	}
 	count = max(1, count)
 	switch motion {
-	case WordStart, WordEnd, BigWordStart, BigWordEnd:
+	case WordStart, WordEnd, BigWordStart, BigWordEnd, PrevWordStart, PrevBigWordStart:
 		p := from
 		for range count {
 			next, _ := b.WordTarget(p, motion)
@@ -110,6 +116,22 @@ func (b *Buffer) motionTarget(from Position, motion Motion, count int) (Position
 		return Position{Line: from.Line}, nil
 	case ToLineEnd:
 		return b.lastRune(from.Line + min(count-1, b.LineCount()-1-from.Line)), nil
+	case ToLineNumber, ToLastLine:
+		last := b.LineCount() - 1
+		// The empty slot after a final newline isn't a numbered file line.
+		if last > 0 && b.lineText(last) == "" {
+			last--
+		}
+		line := last
+		if motion == ToLineNumber {
+			line = min(count-1, last)
+		}
+		for col, r := range b.lineText(line) {
+			if r != ' ' && r != '\t' {
+				return Position{Line: line, Byte: col}, nil
+			}
+		}
+		return b.lastRune(line), nil
 	case ToDown, ToUp:
 		line := from.Line
 		if motion == ToDown {
@@ -185,6 +207,31 @@ func (b *Buffer) nextWordPosition(p Position) (Position, bool) {
 		return Position{Line: p.Line + 1}, true
 	}
 	return p, false
+}
+
+func (b *Buffer) prevWordStart(p Position, big bool) Position {
+	for {
+		switch {
+		case p.Byte > 0:
+			p = b.offsetRune(p, -1)
+		case p.Line > 0:
+			p = b.lastRune(p.Line - 1)
+		default:
+			return p
+		}
+		class := b.wordClassAt(p, big)
+		if class == wordSpace {
+			continue
+		}
+		for p.Byte > 0 {
+			prev := b.offsetRune(p, -1)
+			if b.wordClassAt(prev, big) != class {
+				break
+			}
+			p = prev
+		}
+		return p
+	}
 }
 
 type wordClass uint8

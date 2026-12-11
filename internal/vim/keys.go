@@ -1,7 +1,11 @@
 // Package vim maps keys to editor actions without depending on a terminal.
 package vim
 
-import "i/core"
+import (
+	"math"
+
+	"i/core"
+)
 
 type Key int
 
@@ -62,8 +66,9 @@ type Input struct {
 
 // Parser tracks an unfinished Normal-mode command for one view.
 type Parser struct {
-	pending rune
-	count   int
+	pending  rune
+	pendingG bool
+	count    int
 }
 
 func (p *Parser) Feed(mode core.Mode, key Key, char rune) Input {
@@ -88,29 +93,55 @@ func (p *Parser) Feed(mode core.Mode, key Key, char rune) Input {
 		return Input{}
 	}
 
-	count := max(1, p.count)
-	if pending := p.pending; pending != 0 {
+	lineNumber := max(1, p.count)
+	count := min(9999, lineNumber) // Bound repeated work, not absolute line jumps.
+	pending := p.pending
+	if pending == 'r' {
 		*p = Parser{}
-		if pending == 'r' {
-			if key == Tab {
-				return Input{Action: ReplaceRune, Rune: '\t', Count: count}
-			}
-			if key == Rune {
-				return Input{Action: ReplaceRune, Rune: char, Count: count}
-			}
-			return Input{}
+		if key == Tab {
+			return Input{Action: ReplaceRune, Rune: '\t', Count: count}
 		}
-		op := operator(pending)
+		if key == Rune {
+			return Input{Action: ReplaceRune, Rune: char, Count: count}
+		}
+		return Input{}
+	}
+	if p.pendingG {
+		*p = Parser{}
+		if key == Rune && char == 'g' {
+			return motionInput(pending, core.ToLineNumber, lineNumber)
+		}
+		return Input{}
+	}
+	if key == Rune && char == 'g' {
+		p.pendingG = true
+		return Input{}
+	}
+	if key == Rune && char == 'G' {
+		motion := core.ToLastLine
+		if p.count > 0 {
+			motion = core.ToLineNumber
+		}
+		*p = Parser{}
+		return motionInput(pending, motion, lineNumber)
+	}
+	if pending != 0 {
+		*p = Parser{}
 		if key == Rune && pending == char {
-			return Input{Action: Operate, Operator: op, Motion: core.WholeLine, Count: count}
+			return motionInput(pending, core.WholeLine, count)
 		}
 		if motion, ok := keyMotion(key, char); ok {
-			return Input{Action: Operate, Operator: op, Motion: motion, Count: count}
+			return motionInput(pending, motion, count)
 		}
 		return Input{}
 	}
 	if key == Rune && (char >= '1' && char <= '9' || char == '0' && p.count > 0) {
-		p.count = min(9999, p.count*10+int(char-'0'))
+		digit := int(char - '0')
+		if p.count > (math.MaxInt-digit)/10 {
+			p.count = math.MaxInt
+		} else {
+			p.count = p.count*10 + digit
+		}
 		return Input{}
 	}
 	visual := mode == core.Visual || mode == core.VisualLine
@@ -178,6 +209,13 @@ func (p *Parser) Feed(mode core.Mode, key Key, char rune) Input {
 	return Input{}
 }
 
+func motionInput(pending rune, motion core.Motion, count int) Input {
+	if pending != 0 {
+		return Input{Action: Operate, Operator: operator(pending), Motion: motion, Count: count}
+	}
+	return Input{Action: Move, Motion: motion, Count: count}
+}
+
 func operator(char rune) core.Operator {
 	switch char {
 	case 'c':
@@ -221,6 +259,10 @@ func keyMotion(key Key, char rune) (core.Motion, bool) {
 			return core.BigWordStart, true
 		case 'E':
 			return core.BigWordEnd, true
+		case 'b':
+			return core.PrevWordStart, true
+		case 'B':
+			return core.PrevBigWordStart, true
 		}
 	}
 	return 0, false

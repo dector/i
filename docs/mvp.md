@@ -37,7 +37,7 @@
 | Area | MVP behavior |
 | --- | --- |
 | Modes | Normal, Insert, characterwise Visual (`v`), and linewise Visual (`V`). `Esc` returns to Normal. |
-| Movement | `h j k l`, `w e W E`, and `0 $`. Lowercase word motions use Vim-style word boundaries; uppercase word motions use runs of non-whitespace. |
+| Movement | `h j k l`, `w e b W E B`, and `0 $`. `b` and `B` move backward to a word start. `gg` and `G` jump to the first and last file lines; `42G` (or `42gg`) jumps to line 42. Lowercase word motions use Vim-style word boundaries; uppercase word motions use runs of non-whitespace. |
 | Scrolling | `Ctrl-d` / `Ctrl-u` for half-page movement; `Ctrl-f` / `Ctrl-b` for full-page movement. |
 | Inserting and replacing | `i`, `o`, `O`, and `r` to replace one character. |
 | Operators | `d` and `c` with supported motions (for example `dw`, `d$`, and `cw`), `dd` and `cc` for whole lines, and `d` or `c` on a Visual selection. An operator applies to the range as a single action rather than moving the cursor and then deleting. |
