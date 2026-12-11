@@ -9,12 +9,14 @@ import (
 	"github.com/mattn/go-runewidth"
 
 	"i/core"
+	"i/internal/vim"
 )
 
 type editor struct {
 	screen  tcell.Screen
 	session *core.Session
 	view    *core.View
+	parser  vim.Parser
 
 	top, left int
 	prompt    bool

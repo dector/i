@@ -25,67 +25,102 @@ const (
 	MoveDown
 	MoveUp
 	MoveRight
-	MoveWordStart
-	MoveWordEnd
-	MoveBigWordStart
-	MoveBigWordEnd
+	MoveWord
 	EnterInsert
 	EnterNormal
 	InsertText
 	DeleteBack
+	DeleteWord
+	DeleteLine
 	Undo
 	Command
 )
 
-func Interpret(mode core.Mode, key Key, char rune) (Action, string) {
+type Input struct {
+	Action Action
+	Text   string
+	Motion core.WordMotion
+}
+
+// Parser tracks an unfinished Normal-mode command for one view.
+type Parser struct {
+	pending rune
+}
+
+func (p *Parser) Feed(mode core.Mode, key Key, char rune) Input {
+	if p.pending != 0 {
+		p.pending = 0
+		if mode == core.Normal && key == Rune {
+			if char == 'd' {
+				return Input{Action: DeleteLine}
+			}
+			if motion, ok := wordMotion(char); ok {
+				return Input{Action: DeleteWord, Motion: motion}
+			}
+		}
+		return Input{}
+	}
 	switch key {
 	case Left:
-		return MoveLeft, ""
+		return Input{Action: MoveLeft}
 	case Down:
-		return MoveDown, ""
+		return Input{Action: MoveDown}
 	case Up:
-		return MoveUp, ""
+		return Input{Action: MoveUp}
 	case Right:
-		return MoveRight, ""
+		return Input{Action: MoveRight}
 	}
 	if mode == core.Insert {
 		switch key {
 		case Escape:
-			return EnterNormal, ""
+			return Input{Action: EnterNormal}
 		case Enter:
-			return InsertText, "\n"
+			return Input{Action: InsertText, Text: "\n"}
 		case Tab:
-			return InsertText, "\t"
+			return Input{Action: InsertText, Text: "\t"}
 		case Backspace:
-			return DeleteBack, ""
+			return Input{Action: DeleteBack}
 		case Rune:
-			return InsertText, string(char)
+			return Input{Action: InsertText, Text: string(char)}
 		}
 	} else if key == Rune {
 		switch char {
 		case 'h':
-			return MoveLeft, ""
+			return Input{Action: MoveLeft}
 		case 'j':
-			return MoveDown, ""
+			return Input{Action: MoveDown}
 		case 'k':
-			return MoveUp, ""
+			return Input{Action: MoveUp}
 		case 'l':
-			return MoveRight, ""
-		case 'w':
-			return MoveWordStart, ""
-		case 'e':
-			return MoveWordEnd, ""
-		case 'W':
-			return MoveBigWordStart, ""
-		case 'E':
-			return MoveBigWordEnd, ""
+			return Input{Action: MoveRight}
+		case 'd':
+			p.pending = char
 		case 'i':
-			return EnterInsert, ""
+			return Input{Action: EnterInsert}
 		case 'u':
-			return Undo, ""
+			return Input{Action: Undo}
 		case ':':
-			return Command, ""
+			return Input{Action: Command}
+		default:
+			if motion, ok := wordMotion(char); ok {
+				return Input{Action: MoveWord, Motion: motion}
+			}
 		}
 	}
-	return Ignore, ""
+	return Input{}
+}
+
+func wordMotion(char rune) (core.WordMotion, bool) {
+	switch char {
+	case 'w':
+		return core.WordStart, true
+	case 'e':
+		return core.WordEnd, true
+	case 'W':
+		return core.BigWordStart, true
+	case 'E':
+		return core.BigWordEnd, true
+	default:
+		return 0, false
+	}
 }

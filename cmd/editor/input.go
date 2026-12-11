@@ -27,9 +27,9 @@ func (e *editor) key(event *tcell.EventKey) bool {
 	if !ok {
 		return false
 	}
-	action, text := vim.Interpret(e.view.Mode(), key, event.Rune())
+	input := e.parser.Feed(e.view.Mode(), key, event.Rune())
 	var err error
-	switch action {
+	switch input.Action {
 	case vim.MoveLeft:
 		err = e.view.Move(0, -1)
 	case vim.MoveDown:
@@ -38,22 +38,20 @@ func (e *editor) key(event *tcell.EventKey) bool {
 		err = e.view.Move(-1, 0)
 	case vim.MoveRight:
 		err = e.view.Move(0, 1)
-	case vim.MoveWordStart:
-		err = e.view.MoveWord(core.WordStart)
-	case vim.MoveWordEnd:
-		err = e.view.MoveWord(core.WordEnd)
-	case vim.MoveBigWordStart:
-		err = e.view.MoveWord(core.BigWordStart)
-	case vim.MoveBigWordEnd:
-		err = e.view.MoveWord(core.BigWordEnd)
+	case vim.MoveWord:
+		err = e.view.MoveWord(input.Motion)
 	case vim.EnterInsert:
 		e.view.SetMode(core.Insert)
 	case vim.EnterNormal:
 		e.view.SetMode(core.Normal)
 	case vim.InsertText:
-		err = e.view.InsertText(text)
+		err = e.view.InsertText(input.Text)
 	case vim.DeleteBack:
 		err = e.view.Backspace()
+	case vim.DeleteWord:
+		err = e.view.DeleteWord(input.Motion)
+	case vim.DeleteLine:
+		err = e.view.DeleteLine()
 	case vim.Undo:
 		err = e.view.Undo()
 	case vim.Command:

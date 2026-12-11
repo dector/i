@@ -28,7 +28,8 @@ func (b *Buffer) WordTarget(from Position, motion WordMotion) (Position, error) 
 	}
 	switch motion {
 	case WordStart, BigWordStart:
-		return b.nextWordStart(from, motion == BigWordStart), nil
+		target, _ := b.nextWordStart(from, motion == BigWordStart)
+		return target, nil
 	case WordEnd, BigWordEnd:
 		return b.nextWordEnd(from, motion == BigWordEnd), nil
 	default:
@@ -51,20 +52,21 @@ func (s *Session) WordTarget(id BufferID, from Position, motion WordMotion) (Pos
 	return target, b.revision, nil
 }
 
-func (b *Buffer) nextWordStart(from Position, big bool) Position {
+// The boolean distinguishes a word boundary from running out of text.
+func (b *Buffer) nextWordStart(from Position, big bool) (Position, bool) {
 	first := b.wordClassAt(from, big)
 	skipCurrent := first != wordSpace && first != wordEmptyLine
 	p := from
 	for {
 		next, ok := b.nextWordPosition(p)
 		if !ok {
-			return p
+			return p, false
 		}
 		class := b.wordClassAt(next, big)
 		if class == wordSpace {
 			skipCurrent = false
 		} else if !skipCurrent || next.Line != from.Line || class != first {
-			return next
+			return next, true
 		}
 		p = next
 	}
