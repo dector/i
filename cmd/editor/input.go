@@ -38,6 +38,14 @@ func (e *editor) key(event *tcell.EventKey) bool {
 		err = e.view.Move(-1, 0)
 	case vim.MoveRight:
 		err = e.view.Move(0, 1)
+	case vim.MoveWordStart:
+		err = e.view.MoveWord(core.WordStart)
+	case vim.MoveWordEnd:
+		err = e.view.MoveWord(core.WordEnd)
+	case vim.MoveBigWordStart:
+		err = e.view.MoveWord(core.BigWordStart)
+	case vim.MoveBigWordEnd:
+		err = e.view.MoveWord(core.BigWordEnd)
 	case vim.EnterInsert:
 		e.view.SetMode(core.Insert)
 	case vim.EnterNormal:

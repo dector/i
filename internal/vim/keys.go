@@ -25,6 +25,10 @@ const (
 	MoveDown
 	MoveUp
 	MoveRight
+	MoveWordStart
+	MoveWordEnd
+	MoveBigWordStart
+	MoveBigWordEnd
 	EnterInsert
 	EnterNormal
 	InsertText
@@ -67,6 +71,14 @@ func Interpret(mode core.Mode, key Key, char rune) (Action, string) {
 			return MoveUp, ""
 		case 'l':
 			return MoveRight, ""
+		case 'w':
+			return MoveWordStart, ""
+		case 'e':
+			return MoveWordEnd, ""
+		case 'W':
+			return MoveBigWordStart, ""
+		case 'E':
+			return MoveBigWordEnd, ""
 		case 'i':
 			return EnterInsert, ""
 		case 'u':

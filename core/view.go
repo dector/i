@@ -56,6 +56,16 @@ func (v *View) Move(lineStep, runeStep int) error {
 	return nil
 }
 
+// MoveWord applies a word motion to the view's active cursor.
+func (v *View) MoveWord(motion WordMotion) error {
+	target, _, err := v.session.WordTarget(v.active, v.Cursor(), motion)
+	if err != nil {
+		return err
+	}
+	v.cursors[v.active] = target
+	return nil
+}
+
 func (v *View) InsertText(text string) error {
 	cursor, _, rev, err := v.readCursor(v.Cursor())
 	if err != nil {
