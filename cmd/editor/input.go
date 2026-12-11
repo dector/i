@@ -30,34 +30,32 @@ func (e *editor) key(event *tcell.EventKey) bool {
 	input := e.parser.Feed(e.view.Mode(), key, event.Rune())
 	var err error
 	switch input.Action {
-	case vim.MoveLeft:
-		err = e.view.Move(0, -1)
-	case vim.MoveDown:
-		err = e.view.Move(1, 0)
-	case vim.MoveUp:
-		err = e.view.Move(-1, 0)
-	case vim.MoveRight:
-		err = e.view.Move(0, 1)
-	case vim.MoveWord:
-		err = e.view.MoveWord(input.Motion)
+	case vim.Move:
+		err = e.view.MoveMotion(input.Motion, input.Count)
 	case vim.EnterInsert:
-		e.view.SetMode(core.Insert)
+		e.view.StartInsert()
 	case vim.EnterNormal:
-		e.view.SetMode(core.Normal)
+		if e.view.Mode() == core.Insert {
+			e.view.EndInsert()
+		} else {
+			e.view.SetMode(core.Normal)
+		}
 	case vim.InsertText:
 		err = e.view.InsertText(input.Text)
 	case vim.DeleteBack:
 		err = e.view.Backspace()
-	case vim.DeleteWord:
-		err = e.view.DeleteWord(input.Motion)
-	case vim.DeleteLine:
-		err = e.view.DeleteLine()
-	case vim.ChangeWord:
-		err = e.view.ChangeWord(input.Motion)
-	case vim.ChangeLine:
-		err = e.view.ChangeLine()
+	case vim.Operate:
+		err = e.view.Operate(input.Operator, input.Motion, input.Count)
+	case vim.ReplaceRune:
+		err = e.view.ReplaceRunes(input.Rune, input.Count)
+	case vim.OpenAbove, vim.OpenBelow:
+		err = e.view.OpenLine(input.Action == vim.OpenAbove)
 	case vim.Undo:
-		err = e.view.Undo()
+		for range input.Count {
+			if err = e.view.Undo(); err != nil {
+				break
+			}
+		}
 	case vim.Command:
 		e.prompt = true
 	}

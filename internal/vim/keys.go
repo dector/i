@@ -21,65 +21,41 @@ type Action int
 
 const (
 	Ignore Action = iota
-	MoveLeft
-	MoveDown
-	MoveUp
-	MoveRight
-	MoveWord
+	Move
 	EnterInsert
 	EnterNormal
 	InsertText
 	DeleteBack
-	DeleteWord
-	DeleteLine
-	ChangeWord
-	ChangeLine
+	Operate
+	ReplaceRune
+	OpenAbove
+	OpenBelow
 	Undo
 	Command
 )
 
 type Input struct {
-	Action Action
-	Text   string
-	Motion core.WordMotion
+	Action   Action
+	Text     string
+	Rune     rune
+	Motion   core.Motion
+	Operator core.Operator
+	Count    int
 }
 
 // Parser tracks an unfinished Normal-mode command for one view.
 type Parser struct {
 	pending rune
+	count   int
 }
 
 func (p *Parser) Feed(mode core.Mode, key Key, char rune) Input {
-	if pending := p.pending; pending != 0 {
-		p.pending = 0
-		if mode == core.Normal && key == Rune {
-			word, line := DeleteWord, DeleteLine
-			if pending == 'c' {
-				word, line = ChangeWord, ChangeLine
-			}
-			if char == pending {
-				return Input{Action: line}
-			}
-			if motion, ok := wordMotion(char); ok {
-				return Input{Action: word, Motion: motion}
-			}
-		}
-		return Input{}
-	}
-	switch key {
-	case Left:
-		return Input{Action: MoveLeft}
-	case Down:
-		return Input{Action: MoveDown}
-	case Up:
-		return Input{Action: MoveUp}
-	case Right:
-		return Input{Action: MoveRight}
+	if key == Escape {
+		*p = Parser{}
+		return Input{Action: EnterNormal}
 	}
 	if mode == core.Insert {
 		switch key {
-		case Escape:
-			return Input{Action: EnterNormal}
 		case Enter:
 			return Input{Action: InsertText, Text: "\n"}
 		case Tab:
@@ -89,44 +65,98 @@ func (p *Parser) Feed(mode core.Mode, key Key, char rune) Input {
 		case Rune:
 			return Input{Action: InsertText, Text: string(char)}
 		}
-	} else if key == Rune {
+		if motion, ok := keyMotion(key, 0); ok {
+			return Input{Action: Move, Motion: motion, Count: 1}
+		}
+		return Input{}
+	}
+
+	count := max(1, p.count)
+	if pending := p.pending; pending != 0 {
+		*p = Parser{}
+		if pending == 'r' {
+			if key == Tab {
+				return Input{Action: ReplaceRune, Rune: '\t', Count: count}
+			}
+			if key == Rune {
+				return Input{Action: ReplaceRune, Rune: char, Count: count}
+			}
+			return Input{}
+		}
+		op := core.Delete
+		if pending == 'c' {
+			op = core.Change
+		}
+		if key == Rune && pending == char {
+			return Input{Action: Operate, Operator: op, Motion: core.WholeLine, Count: count}
+		}
+		if motion, ok := keyMotion(key, char); ok {
+			return Input{Action: Operate, Operator: op, Motion: motion, Count: count}
+		}
+		return Input{}
+	}
+	if key == Rune && (char >= '1' && char <= '9' || char == '0' && p.count > 0) {
+		p.count = min(9999, p.count*10+int(char-'0'))
+		return Input{}
+	}
+	if key == Rune && (char == 'd' || char == 'c' || char == 'r') {
+		p.pending = char
+		return Input{}
+	}
+	p.count = 0
+	if motion, ok := keyMotion(key, char); ok {
+		return Input{Action: Move, Motion: motion, Count: count}
+	}
+	if key == Rune {
 		switch char {
-		case 'h':
-			return Input{Action: MoveLeft}
-		case 'j':
-			return Input{Action: MoveDown}
-		case 'k':
-			return Input{Action: MoveUp}
-		case 'l':
-			return Input{Action: MoveRight}
-		case 'd', 'c':
-			p.pending = char
 		case 'i':
 			return Input{Action: EnterInsert}
+		case 'o':
+			return Input{Action: OpenBelow}
+		case 'O':
+			return Input{Action: OpenAbove}
 		case 'u':
-			return Input{Action: Undo}
+			return Input{Action: Undo, Count: count}
 		case ':':
 			return Input{Action: Command}
-		default:
-			if motion, ok := wordMotion(char); ok {
-				return Input{Action: MoveWord, Motion: motion}
-			}
 		}
 	}
 	return Input{}
 }
 
-func wordMotion(char rune) (core.WordMotion, bool) {
-	switch char {
-	case 'w':
-		return core.WordStart, true
-	case 'e':
-		return core.WordEnd, true
-	case 'W':
-		return core.BigWordStart, true
-	case 'E':
-		return core.BigWordEnd, true
-	default:
-		return 0, false
+func keyMotion(key Key, char rune) (core.Motion, bool) {
+	switch key {
+	case Left:
+		return core.ToLeft, true
+	case Down:
+		return core.ToDown, true
+	case Up:
+		return core.ToUp, true
+	case Right:
+		return core.ToRight, true
+	case Rune:
+		switch char {
+		case 'h':
+			return core.ToLeft, true
+		case 'j':
+			return core.ToDown, true
+		case 'k':
+			return core.ToUp, true
+		case 'l':
+			return core.ToRight, true
+		case '0':
+			return core.ToLineStart, true
+		case '$':
+			return core.ToLineEnd, true
+		case 'w':
+			return core.WordStart, true
+		case 'e':
+			return core.WordEnd, true
+		case 'W':
+			return core.BigWordStart, true
+		case 'E':
+			return core.BigWordEnd, true
+		}
 	}
+	return 0, false
 }

@@ -2,41 +2,23 @@ package core
 
 import "unicode/utf8"
 
-// DeleteWord deletes the range selected by a word motion as one edit.
-func (v *View) DeleteWord(motion WordMotion) error {
-	return v.applyOperator(deleteOperator, motion, false)
-}
-
-// DeleteLine deletes the active line as one edit.
-func (v *View) DeleteLine() error {
-	return v.applyOperator(deleteOperator, WordStart, true)
-}
-
-// ChangeWord deletes a word range and enters Insert mode. Typing before
-// leaving Insert mode is part of the same undo step.
-func (v *View) ChangeWord(motion WordMotion) error {
-	return v.applyOperator(changeOperator, motion, false)
-}
-
-// ChangeLine clears the active line and enters Insert mode on it.
-func (v *View) ChangeLine() error {
-	return v.applyOperator(changeOperator, WordStart, true)
-}
-
-type operator uint8
+// Operator applies an editing action to a range selected by a motion.
+type Operator uint8
 
 const (
-	deleteOperator operator = iota
-	changeOperator
+	Delete Operator = iota
+	Change
 )
 
-func (v *View) applyOperator(op operator, motion WordMotion, wholeLine bool) error {
-	r, err := v.selectOperatorRange(op, motion, wholeLine)
+// Operate applies a counted operator as one edit. A change starts Insert
+// mode and groups the following typing with the deletion.
+func (v *View) Operate(op Operator, motion Motion, count int) error {
+	r, err := v.selectOperatorRange(op, motion, max(1, count))
 	if err != nil {
 		return err
 	}
 	var group *changeGroup
-	if op == changeOperator {
+	if op == Change {
 		group = new(changeGroup)
 	}
 	if _, err := v.session.replace(v.active, r.revision, r.start, r.end, "", group); err != nil {
@@ -55,7 +37,7 @@ type operatorRange struct {
 	revision   Revision
 }
 
-func (v *View) selectOperatorRange(op operator, motion WordMotion, wholeLine bool) (operatorRange, error) {
+func (v *View) selectOperatorRange(op Operator, motion Motion, count int) (operatorRange, error) {
 	s := v.session
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -63,85 +45,100 @@ func (v *View) selectOperatorRange(op operator, motion WordMotion, wholeLine boo
 	if b == nil {
 		return operatorRange{}, ErrUnknownBuffer
 	}
-	from := v.Cursor()
-	if !b.text.validPosition(from) {
+	r, err := b.text.operatorRange(v.Cursor(), op, motion, count)
+	r.revision = b.revision
+	return r, err
+}
+
+func (b *Buffer) operatorRange(from Position, op Operator, motion Motion, count int) (operatorRange, error) {
+	if !b.validPosition(from) {
 		return operatorRange{}, ErrInvalidRange
 	}
-	if wholeLine {
-		var r operatorRange
-		if op == changeOperator {
-			start := Position{Line: from.Line}
-			end := Position{Line: from.Line, Byte: len(b.text.lines[b.text.lineIndex(from.Line)])}
-			r = operatorRange{start: start, end: end, cursor: start}
-		} else {
-			r = b.text.lineDeleteRange(from.Line)
-		}
-		r.revision = b.revision
+	r := operatorRange{start: from, end: from, cursor: from}
+	if motion == WholeLine {
+		last := from.Line + min(count-1, b.LineCount()-1-from.Line)
+		return b.lineOperatorRange(op, from.Line, last), nil
+	}
+	if motion == WordStart || motion == BigWordStart || motion == WordEnd || motion == BigWordEnd {
+		r.end = b.wordOperatorEnd(op, from, motion, count)
 		return r, nil
 	}
-	end, err := b.text.wordOperatorEnd(op, from, motion)
+
+	target, err := b.motionTarget(from, motion, count)
 	if err != nil {
 		return operatorRange{}, err
 	}
-	return operatorRange{start: from, end: end, cursor: from, revision: b.revision}, nil
+	switch motion {
+	case ToLeft, ToLineStart:
+		r.start, r.cursor = target, target
+	case ToRight:
+		r.end = target
+	case ToLineEnd:
+		r.end = b.afterRune(target)
+	case ToUp, ToDown:
+		if from.Line != target.Line {
+			return b.lineOperatorRange(op, min(from.Line, target.Line), max(from.Line, target.Line)), nil
+		}
+	}
+	return r, nil
 }
 
-func (b *Buffer) lineDeleteRange(line int) operatorRange {
-	r := operatorRange{start: Position{Line: line}, cursor: Position{Line: line}}
-	if line+1 < b.LineCount() {
-		r.end = Position{Line: line + 1}
-		// The last empty slot can be the file's final newline, not a line of code.
-		if line > 0 && line+2 == b.LineCount() && b.lines[b.lineIndex(line+1)] == "" {
-			r.cursor.Line--
-		}
+func (b *Buffer) lineOperatorRange(op Operator, first, last int) operatorRange {
+	r := operatorRange{start: Position{Line: first}, cursor: Position{Line: first}}
+	r.end = Position{Line: last, Byte: len(b.lineText(last))}
+	if op == Change {
 		return r
 	}
-
-	r.end = Position{Line: line, Byte: len(b.lines[b.lineIndex(line)])}
-	if line > 0 {
+	if last+1 < b.LineCount() {
+		r.end = Position{Line: last + 1}
+		if first > 0 && last+2 == b.LineCount() && b.lineText(last+1) == "" {
+			r.cursor.Line--
+		}
+	} else if first > 0 {
 		// With no following line break, consume the preceding one instead.
-		r.start = Position{Line: line - 1, Byte: len(b.lines[b.lineIndex(line-1)])}
+		r.start = Position{Line: first - 1, Byte: len(b.lineText(first - 1))}
 		r.cursor.Line--
 	}
 	return r
 }
 
-func (b *Buffer) wordOperatorEnd(op operator, from Position, motion WordMotion) (Position, error) {
-	switch motion {
-	case WordStart, BigWordStart:
+func (b *Buffer) wordOperatorEnd(op Operator, from Position, motion Motion, count int) Position {
+	if motion == WordStart || motion == BigWordStart {
 		big := motion == BigWordStart
-		class := b.wordClassAt(from, big)
-		if op == changeOperator && class != wordSpace && class != wordEmptyLine {
-			// cw on a word stops at the end of that word, even if the
-			// cursor is already on its last character.
-			return b.afterRune(b.wordEndAtOrAfter(from, big)), nil
+		for range count - 1 {
+			next, ok := b.nextWordStart(from, big)
+			if !ok {
+				return Position{Line: next.Line, Byte: len(b.lineText(next.Line))}
+			}
+			from = next
 		}
-		if op == deleteOperator && class == wordEmptyLine && from.Line+1 < b.LineCount() {
-			// On an empty line dw removes the newline; cw inserts on that line.
-			return Position{Line: from.Line + 1}, nil
+		class := b.wordClassAt(from, big)
+		if op == Change && class != wordSpace && class != wordEmptyLine {
+			// cw stops at the end of the current word, even on its last rune.
+			return b.afterRune(b.wordEndAtOrAfter(from, big))
+		}
+		if op == Delete && class == wordEmptyLine && from.Line+1 < b.LineCount() {
+			return Position{Line: from.Line + 1}
 		}
 		target, found := b.nextWordStart(from, big)
 		if !found || target.Line != from.Line {
-			// dw at the end of a line deletes through the line's text, not its newline.
-			return Position{Line: from.Line, Byte: len(b.lines[b.lineIndex(from.Line)])}, nil
+			// dw at the end of a line deletes text but leaves its newline.
+			return Position{Line: from.Line, Byte: len(b.lineText(from.Line))}
 		}
-		return target, nil
-	case WordEnd, BigWordEnd:
-		target := b.nextWordEnd(from, motion == BigWordEnd)
-		line := b.lines[b.lineIndex(target.Line)]
-		if target.Line > from.Line && target.Line+1 == b.LineCount() && line == "" {
-			// Don't include the final newline when the motion runs out of words.
-			target.Line--
-			target.Byte = len(b.lines[b.lineIndex(target.Line)])
-		}
-		return b.afterRune(target), nil
-	default:
-		return Position{}, ErrInvalidMotion
+		return target
 	}
+
+	target, _ := b.motionTarget(from, motion, count)
+	if target.Line > from.Line && target.Line+1 == b.LineCount() && b.lineText(target.Line) == "" {
+		// Don't include the final newline when the motion runs out of words.
+		target.Line--
+		target.Byte = len(b.lineText(target.Line))
+	}
+	return b.afterRune(target)
 }
 
 func (b *Buffer) afterRune(p Position) Position {
-	line := b.lines[b.lineIndex(p.Line)]
+	line := b.lineText(p.Line)
 	if p.Byte < len(line) {
 		_, size := utf8.DecodeRuneInString(line[p.Byte:])
 		p.Byte += size

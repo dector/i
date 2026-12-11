@@ -62,14 +62,31 @@ func (v *View) Move(lineStep, runeStep int) error {
 	return nil
 }
 
-// MoveWord applies a word motion to the view's active cursor.
-func (v *View) MoveWord(motion WordMotion) error {
-	target, _, err := v.session.WordTarget(v.active, v.Cursor(), motion)
+// MoveMotion applies a counted motion to the view's active cursor.
+func (v *View) MoveMotion(motion Motion, count int) error {
+	s := v.session
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	b := s.buffers[v.active]
+	if b == nil {
+		return ErrUnknownBuffer
+	}
+	target, err := b.text.motionTarget(v.Cursor(), motion, count)
 	if err != nil {
 		return err
 	}
 	v.cursors[v.active] = target
 	return nil
+}
+
+// MoveWord applies a single word motion to the view's active cursor.
+func (v *View) MoveWord(motion WordMotion) error {
+	return v.MoveMotion(motion, 1)
+}
+
+// StartInsert begins an undo group for the upcoming typing.
+func (v *View) StartInsert() {
+	v.mode, v.change = Insert, new(changeGroup)
 }
 
 func (v *View) InsertText(text string) error {
