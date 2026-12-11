@@ -1,6 +1,11 @@
 package core
 
-import "unicode/utf8"
+import (
+	"errors"
+	"unicode/utf8"
+)
+
+var ErrInvalidOperator = errors.New("invalid operator")
 
 // Operator applies an editing action to a range selected by a motion.
 type Operator uint8
@@ -8,46 +13,77 @@ type Operator uint8
 const (
 	Delete Operator = iota
 	Change
+	Yank
 )
 
 // Operate applies a counted operator as one edit. A change starts Insert
 // mode and groups the following typing with the deletion.
 func (v *View) Operate(op Operator, motion Motion, count int) error {
-	r, err := v.selectOperatorRange(op, motion, max(1, count))
-	if err != nil {
-		return err
+	if op != Delete && op != Change && op != Yank {
+		return ErrInvalidOperator
+	}
+	s := v.session
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b := s.buffers[v.active]
+	if b == nil {
+		return ErrUnknownBuffer
+	}
+	visual := v.mode == Visual || v.mode == VisualLine
+	var r operatorRange
+	if visual {
+		if !b.text.validPosition(v.anchor) || !b.text.validPosition(v.Cursor()) {
+			return ErrInvalidRange
+		}
+		selection := b.text.selection(v.anchor, v.Cursor(), v.mode == VisualLine)
+		if selection.Linewise {
+			r = b.text.lineOperatorRange(op, selection.Start.Line, selection.End.Line-1)
+		} else {
+			r = operatorRange{start: selection.Start, end: selection.End, cursor: selection.Start}
+		}
+	} else {
+		var err error
+		r, err = b.text.operatorRange(v.Cursor(), op, motion, max(1, count))
+		if err != nil {
+			return err
+		}
+	}
+
+	var captured register
+	if r.linewise {
+		end := Position{Line: r.last, Byte: len(b.text.lineText(r.last))}
+		captured = register{text: b.text.rangeText(Position{Line: r.first}, end), linewise: true}
+	} else if r.start != r.end {
+		captured = register{text: b.text.rangeText(r.start, r.end)}
 	}
 	var group *changeGroup
 	if op == Change {
 		group = new(changeGroup)
 	}
-	if _, err := v.session.replace(v.active, r.revision, r.start, r.end, "", group); err != nil {
-		return err
+	if op != Yank {
+		if _, err := b.replace(r.start, r.end, "", group); err != nil {
+			return err
+		}
+		v.cursors[v.active] = r.cursor
+	} else if visual {
+		v.cursors[v.active] = r.start
 	}
-	v.cursors[v.active] = r.cursor
+	if captured.linewise || captured.text != "" {
+		s.unnamed = captured
+	}
 	if group != nil {
 		v.mode, v.change = Insert, group
+	} else if visual {
+		v.SetMode(Normal)
 	}
 	return nil
 }
 
 type operatorRange struct {
-	start, end Position
-	cursor     Position
-	revision   Revision
-}
-
-func (v *View) selectOperatorRange(op Operator, motion Motion, count int) (operatorRange, error) {
-	s := v.session
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	b := s.buffers[v.active]
-	if b == nil {
-		return operatorRange{}, ErrUnknownBuffer
-	}
-	r, err := b.text.operatorRange(v.Cursor(), op, motion, count)
-	r.revision = b.revision
-	return r, err
+	start, end  Position
+	cursor      Position
+	first, last int
+	linewise    bool
 }
 
 func (b *Buffer) operatorRange(from Position, op Operator, motion Motion, count int) (operatorRange, error) {
@@ -84,9 +120,9 @@ func (b *Buffer) operatorRange(from Position, op Operator, motion Motion, count 
 }
 
 func (b *Buffer) lineOperatorRange(op Operator, first, last int) operatorRange {
-	r := operatorRange{start: Position{Line: first}, cursor: Position{Line: first}}
+	r := operatorRange{start: Position{Line: first}, cursor: Position{Line: first}, first: first, last: last, linewise: true}
 	r.end = Position{Line: last, Byte: len(b.lineText(last))}
-	if op == Change {
+	if op != Delete {
 		return r
 	}
 	if last+1 < b.LineCount() {

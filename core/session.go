@@ -13,6 +13,8 @@ var (
 	ErrStaleRevision = errors.New("stale buffer revision")
 	// ErrNothingToUndo means the buffer has no undo history.
 	ErrNothingToUndo = errors.New("nothing to undo")
+	// ErrNothingToRedo means the buffer has no redo history.
+	ErrNothingToRedo = errors.New("nothing to redo")
 )
 
 // BufferID identifies a buffer within a session.
@@ -34,15 +36,16 @@ type Session struct {
 	mu      sync.RWMutex
 	nextID  BufferID
 	buffers map[BufferID]*sessionBuffer
+	unnamed register
 }
 
 type sessionBuffer struct {
 	text     *Buffer
 	revision Revision
 	// state identifies the current text across undo; revision never goes back.
-	state Revision
-	undo  []replacement
-	file  *bufferFile
+	state      Revision
+	undo, redo []replacement
+	file       *bufferFile
 }
 
 type replacement struct {
@@ -121,6 +124,11 @@ func (s *Session) replace(id BufferID, expected Revision, start, end Position, t
 	if err != nil {
 		return 0, err
 	}
+	return b.replace(start, end, text, group)
+}
+
+// The caller must hold the session lock for writing.
+func (b *sessionBuffer) replace(start, end Position, text string, group *changeGroup) (Revision, error) {
 	if !b.text.validRange(start, end) {
 		return 0, ErrInvalidRange
 	}
@@ -140,6 +148,7 @@ func (s *Session) replace(id BufferID, expected Revision, start, end Position, t
 		inverse.group = group.id
 	}
 	b.undo = append(b.undo, inverse)
+	b.redo = nil
 	b.revision++
 	b.state = b.revision
 	return b.revision, nil
@@ -152,33 +161,55 @@ func (s *Session) Undo(id BufferID, expected Revision) (Revision, error) {
 	return revision, err
 }
 
+// Redo reapplies the latest undone edit at the expected revision.
+func (s *Session) Redo(id BufferID, expected Revision) (Revision, error) {
+	revision, _, err := s.restore(id, expected, true)
+	return revision, err
+}
+
 func (s *Session) undo(id BufferID, expected Revision) (Revision, Position, error) {
+	return s.restore(id, expected, false)
+}
+
+func (s *Session) restore(id BufferID, expected Revision, redo bool) (Revision, Position, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	b, err := s.bufferAtRevision(id, expected)
 	if err != nil {
 		return 0, Position{}, err
 	}
-	if len(b.undo) == 0 {
+	from, to := &b.undo, &b.redo
+	if redo {
+		from, to = to, from
+	}
+	if len(*from) == 0 {
+		if redo {
+			return 0, Position{}, ErrNothingToRedo
+		}
 		return 0, Position{}, ErrNothingToUndo
 	}
-	last := len(b.undo) - 1
+	last := len(*from) - 1
 	first := last
-	if group := b.undo[last].group; group != 0 {
-		for first > 0 && b.undo[first-1].group == group {
+	if group := (*from)[last].group; group != 0 {
+		for first > 0 && (*from)[first-1].group == group {
 			first--
 		}
 	}
 	for i := last; i >= first; i-- {
-		edit := b.undo[i]
+		edit := (*from)[i]
+		inverse := replacement{
+			start: edit.start, end: endOfText(edit.start, edit.text),
+			text: b.text.rangeText(edit.start, edit.end), priorState: b.state, group: edit.group,
+		}
 		if err := b.text.Replace(edit.start, edit.end, edit.text); err != nil {
 			return 0, Position{}, err
 		}
+		*to = append(*to, inverse)
+		b.state = edit.priorState
 	}
-	start := b.undo[first].start
-	b.state = b.undo[first].priorState
-	clear(b.undo[first:])
-	b.undo = b.undo[:first]
+	start := (*from)[first].start
+	clear((*from)[first:])
+	*from = (*from)[:first]
 	b.revision++
 	return b.revision, start, nil
 }

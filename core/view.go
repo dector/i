@@ -8,6 +8,8 @@ type Mode uint8
 const (
 	Normal Mode = iota
 	Insert
+	Visual
+	VisualLine
 )
 
 // View owns the active buffer, mode, and remembered positions for one UI.
@@ -17,6 +19,7 @@ type View struct {
 	active  BufferID
 	cursors map[BufferID]Position
 	mode    Mode
+	anchor  Position
 	change  *changeGroup
 }
 
@@ -127,12 +130,15 @@ func (v *View) Backspace() error {
 	return nil
 }
 
-func (v *View) Undo() error {
+func (v *View) Undo() error { return v.restore(false) }
+func (v *View) Redo() error { return v.restore(true) }
+
+func (v *View) restore(redo bool) error {
 	info, err := v.session.BufferInfo(v.active)
 	if err != nil {
 		return err
 	}
-	_, cursor, err := v.session.undo(v.active, info.Revision)
+	_, cursor, err := v.session.restore(v.active, info.Revision, redo)
 	if err != nil {
 		return err
 	}

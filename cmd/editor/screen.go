@@ -67,8 +67,13 @@ func (e *editor) draw() {
 	status := e.message
 	if status == "" {
 		mode := "NORMAL"
-		if e.view.Mode() == core.Insert {
+		switch e.view.Mode() {
+		case core.Insert:
 			mode = "INSERT"
+		case core.Visual:
+			mode = "VISUAL"
+		case core.VisualLine:
+			mode = "VISUAL LINE"
 		}
 		for _, b := range buffers {
 			if b.ID == id {
@@ -104,8 +109,11 @@ func (e *editor) drawBuffer(id core.BufferID, cursor core.Position, width, rows 
 		e.left = max(min(e.left, col), col-width+1)
 		visible = true
 	}
+	selection, visual := e.view.Selection()
 	for y, line := range lines {
-		e.drawText(y, line, e.left, width, tcell.StyleDefault)
+		lineNumber := e.top + y
+		start, end := selectedBytes(selection, visual, lineNumber, len(line))
+		e.drawLine(y, line, e.left, width, tcell.StyleDefault, start, end)
 	}
 	return col, visible, nil
 }
@@ -118,18 +126,49 @@ func (e *editor) drawStatus(text string, width, height int) {
 	e.drawText(height-1, text, 0, width, style)
 }
 
+func selectedBytes(s core.Selection, visual bool, line, length int) (int, int) {
+	if !visual || line < s.Start.Line || line > s.End.Line || s.Linewise && line == s.End.Line {
+		return 0, 0
+	}
+	start, end := 0, length+1 // The extra cell represents a selected line break.
+	if !s.Linewise && line == s.Start.Line {
+		start = s.Start.Byte
+	}
+	if !s.Linewise && line == s.End.Line {
+		end = s.End.Byte
+	}
+	return start, end
+}
+
 func (e *editor) drawText(y int, text string, left, width int, style tcell.Style) {
+	e.drawLine(y, text, left, width, style, 0, 0)
+}
+
+func (e *editor) drawLine(y int, text string, left, width int, style tcell.Style, start, end int) {
 	col := 0
-	for _, r := range text {
+	highlight := style.Reverse(true)
+	for i, r := range text {
 		glyph, size := glyphAt(r, col)
 		x := col - left
 		if x >= width {
 			return
 		}
-		if size > 0 && x >= 0 && x+size <= width && r != '\t' {
-			e.screen.SetContent(x, y, glyph, nil, style)
+		selected := start <= i && i < end
+		if r == '\t' && selected {
+			for cell := max(0, x); cell < min(width, x+size); cell++ {
+				e.screen.SetContent(cell, y, ' ', nil, highlight)
+			}
+		} else if size > 0 && x >= 0 && x+size <= width && r != '\t' {
+			glyphStyle := style
+			if selected {
+				glyphStyle = highlight
+			}
+			e.screen.SetContent(x, y, glyph, nil, glyphStyle)
 		}
 		col += size
+	}
+	if x := col - left; x >= 0 && x < width && start <= len(text) && len(text) < end {
+		e.screen.SetContent(x, y, ' ', nil, highlight)
 	}
 }
 

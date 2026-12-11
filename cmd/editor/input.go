@@ -50,9 +50,17 @@ func (e *editor) key(event *tcell.EventKey) bool {
 		err = e.view.ReplaceRunes(input.Rune, input.Count)
 	case vim.OpenAbove, vim.OpenBelow:
 		err = e.view.OpenLine(input.Action == vim.OpenAbove)
-	case vim.Undo:
+	case vim.ToggleVisual, vim.ToggleVisualLine:
+		e.view.ToggleVisual(input.Action == vim.ToggleVisualLine)
+	case vim.PasteBefore, vim.PasteAfter:
+		err = e.view.Paste(input.Action == vim.PasteBefore, input.Count)
+	case vim.Undo, vim.Redo:
+		restore := e.view.Undo
+		if input.Action == vim.Redo {
+			restore = e.view.Redo
+		}
 		for range input.Count {
-			if err = e.view.Undo(); err != nil {
+			if err = restore(); err != nil {
 				break
 			}
 		}
@@ -85,6 +93,8 @@ func translateKey(event *tcell.EventKey) (vim.Key, bool) {
 		return vim.Up, true
 	case tcell.KeyRight:
 		return vim.Right, true
+	case tcell.KeyCtrlR:
+		return vim.CtrlR, true
 	default:
 		return 0, false
 	}

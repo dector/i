@@ -15,6 +15,7 @@ const (
 	Down
 	Up
 	Right
+	CtrlR
 )
 
 type Action int
@@ -30,7 +31,12 @@ const (
 	ReplaceRune
 	OpenAbove
 	OpenBelow
+	ToggleVisual
+	ToggleVisualLine
+	PasteAfter
+	PasteBefore
 	Undo
+	Redo
 	Command
 )
 
@@ -83,10 +89,7 @@ func (p *Parser) Feed(mode core.Mode, key Key, char rune) Input {
 			}
 			return Input{}
 		}
-		op := core.Delete
-		if pending == 'c' {
-			op = core.Change
-		}
+		op := operator(pending)
 		if key == Rune && pending == char {
 			return Input{Action: Operate, Operator: op, Motion: core.WholeLine, Count: count}
 		}
@@ -99,13 +102,30 @@ func (p *Parser) Feed(mode core.Mode, key Key, char rune) Input {
 		p.count = min(9999, p.count*10+int(char-'0'))
 		return Input{}
 	}
-	if key == Rune && (char == 'd' || char == 'c' || char == 'r') {
+	visual := mode == core.Visual || mode == core.VisualLine
+	if key == Rune && (char == 'd' || char == 'c' || char == 'y' || char == 'r' && !visual) {
+		if visual {
+			p.count = 0
+			return Input{Action: Operate, Operator: operator(char), Count: count}
+		}
 		p.pending = char
 		return Input{}
 	}
 	p.count = 0
 	if motion, ok := keyMotion(key, char); ok {
 		return Input{Action: Move, Motion: motion, Count: count}
+	}
+	if key == Rune && char == 'v' {
+		return Input{Action: ToggleVisual}
+	}
+	if key == Rune && char == 'V' {
+		return Input{Action: ToggleVisualLine}
+	}
+	if visual {
+		return Input{}
+	}
+	if key == CtrlR {
+		return Input{Action: Redo, Count: count}
 	}
 	if key == Rune {
 		switch char {
@@ -115,6 +135,10 @@ func (p *Parser) Feed(mode core.Mode, key Key, char rune) Input {
 			return Input{Action: OpenBelow}
 		case 'O':
 			return Input{Action: OpenAbove}
+		case 'p':
+			return Input{Action: PasteAfter, Count: count}
+		case 'P':
+			return Input{Action: PasteBefore, Count: count}
 		case 'u':
 			return Input{Action: Undo, Count: count}
 		case ':':
@@ -122,6 +146,17 @@ func (p *Parser) Feed(mode core.Mode, key Key, char rune) Input {
 		}
 	}
 	return Input{}
+}
+
+func operator(char rune) core.Operator {
+	switch char {
+	case 'c':
+		return core.Change
+	case 'y':
+		return core.Yank
+	default:
+		return core.Delete
+	}
 }
 
 func keyMotion(key Key, char rune) (core.Motion, bool) {
