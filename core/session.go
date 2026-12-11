@@ -131,25 +131,30 @@ func (s *Session) Replace(id BufferID, expected Revision, start, end Position, t
 // Undo reverses the latest edit to the buffer if expected matches its current
 // revision. Undo itself advances the revision so old edits stay stale.
 func (s *Session) Undo(id BufferID, expected Revision) (Revision, error) {
+	revision, _, err := s.undo(id, expected)
+	return revision, err
+}
+
+func (s *Session) undo(id BufferID, expected Revision) (Revision, Position, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	b, err := s.bufferAtRevision(id, expected)
 	if err != nil {
-		return 0, err
+		return 0, Position{}, err
 	}
 	if len(b.undo) == 0 {
-		return 0, ErrNothingToUndo
+		return 0, Position{}, ErrNothingToUndo
 	}
 	last := len(b.undo) - 1
 	edit := b.undo[last]
 	if err := b.text.Replace(edit.start, edit.end, edit.text); err != nil {
-		return 0, err
+		return 0, Position{}, err
 	}
 	b.undo[last] = replacement{}
 	b.undo = b.undo[:last]
 	b.state = edit.priorState
 	b.revision++
-	return b.revision, nil
+	return b.revision, edit.start, nil
 }
 
 // The caller must hold s.mu while using the returned buffer.

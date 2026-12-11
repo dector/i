@@ -99,10 +99,12 @@ func (v *View) Undo() error {
 	if err != nil {
 		return err
 	}
-	if _, err := v.session.Undo(v.active, info.Revision); err != nil {
+	_, cursor, err := v.session.undo(v.active, info.Revision)
+	if err != nil {
 		return err
 	}
-	return v.Move(0, 0)
+	v.cursors[v.active] = cursor
+	return nil
 }
 
 func (v *View) readCursor(cursor Position) (Position, string, Revision, error) {
