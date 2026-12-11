@@ -39,12 +39,16 @@ type Session struct {
 type sessionBuffer struct {
 	text     *Buffer
 	revision Revision
-	undo     []replacement
+	// state identifies the current text across undo; revision never goes back.
+	state Revision
+	undo  []replacement
+	file  *bufferFile
 }
 
 type replacement struct {
 	start, end Position
 	text       string
+	priorState Revision
 }
 
 // AddBuffer creates a buffer from UTF-8 text with logical LF line breaks.
@@ -57,12 +61,17 @@ func (s *Session) AddBuffer(text string) (BufferID, error) {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.addBuffer(buf, nil), nil
+}
+
+// The caller must hold s.mu for writing.
+func (s *Session) addBuffer(buf *Buffer, file *bufferFile) BufferID {
 	if s.buffers == nil {
 		s.buffers = make(map[BufferID]*sessionBuffer)
 	}
 	s.nextID++
-	s.buffers[s.nextID] = &sessionBuffer{text: buf, revision: 1}
-	return s.nextID, nil
+	s.buffers[s.nextID] = &sessionBuffer{text: buf, revision: 1, state: 1, file: file}
+	return s.nextID
 }
 
 // BufferInfo returns the buffer's current line count and revision.
@@ -111,8 +120,11 @@ func (s *Session) Replace(id BufferID, expected Revision, start, end Position, t
 	if err := b.text.Replace(start, end, text); err != nil {
 		return 0, err
 	}
-	b.undo = append(b.undo, replacement{start: start, end: endOfText(start, text), text: removed})
+	b.undo = append(b.undo, replacement{
+		start: start, end: endOfText(start, text), text: removed, priorState: b.state,
+	})
 	b.revision++
+	b.state = b.revision
 	return b.revision, nil
 }
 
@@ -135,6 +147,7 @@ func (s *Session) Undo(id BufferID, expected Revision) (Revision, error) {
 	}
 	b.undo[last] = replacement{}
 	b.undo = b.undo[:last]
+	b.state = edit.priorState
 	b.revision++
 	return b.revision, nil
 }

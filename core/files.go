@@ -1,0 +1,174 @@
+package core
+
+import (
+	"cmp"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+)
+
+var (
+	// ErrFileChanged means saving would overwrite an external change.
+	ErrFileChanged = errors.New("file changed on disk; not saved")
+	// ErrMixedLineEndings means a file uses both LF and CRLF line breaks.
+	ErrMixedLineEndings = errors.New("mixed LF and CRLF line endings; not opened")
+	// ErrNoFile means the buffer is not backed by a file.
+	ErrNoFile = errors.New("buffer has no file")
+)
+
+type bufferFile struct {
+	path  string
+	eol   string
+	hash  [sha256.Size]byte
+	saved Revision
+}
+
+// BufferStatus describes an open buffer and whether its text is unsaved.
+// Path is empty for buffers that were created in memory.
+type BufferStatus struct {
+	ID    BufferID
+	Path  string
+	Dirty bool
+}
+
+// Buffers returns the open buffers in ID order.
+func (s *Session) Buffers() []BufferStatus {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	statuses := make([]BufferStatus, 0, len(s.buffers))
+	for id, b := range s.buffers {
+		status := BufferStatus{ID: id, Dirty: b.state != 1}
+		if b.file != nil {
+			status.Path = b.file.path
+			status.Dirty = b.state != b.file.saved
+		}
+		statuses = append(statuses, status)
+	}
+	slices.SortFunc(statuses, func(a, b BufferStatus) int { return cmp.Compare(a.ID, b.ID) })
+	return statuses
+}
+
+// OpenFile loads an existing UTF-8 file or returns its open buffer ID.
+func (s *Session) OpenFile(path string) (BufferID, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return 0, err
+	}
+	path, err = filepath.EvalSymlinks(abs)
+	if err != nil {
+		return 0, err
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for id, b := range s.buffers {
+		if b.file != nil && b.file.path == path {
+			return id, nil
+		}
+	}
+	data, _, err := readRegularFile(path)
+	if err != nil {
+		return 0, fmt.Errorf("%s: %w", path, err)
+	}
+	text := string(data)
+	eol := "\n"
+	if crlf := strings.Count(text, "\r\n"); crlf > 0 {
+		if crlf != strings.Count(text, "\n") {
+			return 0, fmt.Errorf("%s: %w", path, ErrMixedLineEndings)
+		}
+		eol = "\r\n"
+		text = strings.ReplaceAll(text, eol, "\n")
+	}
+	buf, err := NewBuffer(text)
+	if err != nil {
+		return 0, fmt.Errorf("%s: %w", path, err)
+	}
+	return s.addBuffer(buf, &bufferFile{path: path, eol: eol, hash: sha256.Sum256(data), saved: 1}), nil
+}
+
+// SaveFile writes a file-backed buffer, preserving its line ending style.
+// It checks the on-disk contents before replacing the file.
+func (s *Session) SaveFile(id BufferID) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b := s.buffers[id]
+	if b == nil {
+		return ErrUnknownBuffer
+	}
+	f := b.file
+	if f == nil {
+		return ErrNoFile
+	}
+	if b.state == f.saved {
+		_, err := f.checkDisk()
+		return err
+	}
+	lines, err := b.text.ReadLines(0, b.text.LineCount())
+	if err != nil {
+		return err
+	}
+	text := strings.Join(lines, f.eol)
+	if err := f.write(text); err != nil {
+		return fmt.Errorf("%s: %w", f.path, err)
+	}
+	f.hash = sha256.Sum256([]byte(text))
+	f.saved = b.state
+	return nil
+}
+
+func (f *bufferFile) write(text string) error {
+	tmp, err := os.CreateTemp(filepath.Dir(f.path), ".editor-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	defer tmp.Close()
+	if _, err := io.WriteString(tmp, text); err != nil {
+		return err
+	}
+	mode, err := f.checkDisk()
+	if err != nil {
+		return err
+	}
+	if err := tmp.Chmod(mode.Perm()); err != nil {
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), f.path)
+}
+
+var errNotRegular = errors.New("not a regular file")
+
+func (f *bufferFile) checkDisk() (fs.FileMode, error) {
+	data, mode, err := readRegularFile(f.path)
+	if errors.Is(err, os.ErrNotExist) || errors.Is(err, errNotRegular) {
+		return 0, ErrFileChanged
+	}
+	if err != nil {
+		return 0, err
+	}
+	if sha256.Sum256(data) != f.hash {
+		return 0, ErrFileChanged
+	}
+	return mode, nil
+}
+
+func readRegularFile(path string) ([]byte, fs.FileMode, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, 0, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, 0, errNotRegular
+	}
+	data, err := os.ReadFile(path)
+	return data, info.Mode(), err
+}

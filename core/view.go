@@ -1,0 +1,124 @@
+package core
+
+import "unicode/utf8"
+
+// Mode is the editing mode of a view.
+type Mode uint8
+
+const (
+	Normal Mode = iota
+	Insert
+)
+
+// View owns the active buffer, mode, and remembered positions for one UI.
+// A view is driven by a single UI event loop.
+type View struct {
+	session *Session
+	active  BufferID
+	cursors map[BufferID]Position
+	mode    Mode
+}
+
+func NewView(session *Session) *View {
+	return &View{session: session, cursors: make(map[BufferID]Position)}
+}
+
+func (v *View) Select(id BufferID) error {
+	if _, err := v.session.BufferInfo(id); err != nil {
+		return err
+	}
+	v.active, v.mode = id, Normal
+	return nil
+}
+
+func (v *View) Active() BufferID { return v.active }
+func (v *View) Cursor() Position { return v.cursors[v.active] }
+func (v *View) Mode() Mode       { return v.mode }
+func (v *View) SetMode(m Mode)   { v.mode = m }
+
+// Move moves by one line or one UTF-8 code point in the given direction.
+func (v *View) Move(lineStep, runeStep int) error {
+	cursor := v.Cursor()
+	cursor.Line += lineStep
+	cursor, line, _, err := v.readCursor(cursor)
+	if err != nil {
+		return err
+	}
+	switch {
+	case runeStep < 0 && cursor.Byte > 0:
+		_, size := utf8.DecodeLastRuneInString(line[:cursor.Byte])
+		cursor.Byte -= size
+	case runeStep > 0 && cursor.Byte < len(line):
+		_, size := utf8.DecodeRuneInString(line[cursor.Byte:])
+		cursor.Byte += size
+	}
+	v.cursors[v.active] = cursor
+	return nil
+}
+
+func (v *View) InsertText(text string) error {
+	cursor, _, rev, err := v.readCursor(v.Cursor())
+	if err != nil {
+		return err
+	}
+	if _, err := v.session.Replace(v.active, rev, cursor, cursor, text); err != nil {
+		return err
+	}
+	v.cursors[v.active] = endOfText(cursor, text)
+	return nil
+}
+
+func (v *View) Backspace() error {
+	cursor, line, rev, err := v.readCursor(v.Cursor())
+	if err != nil {
+		return err
+	}
+	start := cursor
+	if start.Byte > 0 {
+		_, size := utf8.DecodeLastRuneInString(line[:start.Byte])
+		start.Byte -= size
+	} else if start.Line > 0 {
+		start.Line--
+		lines, _, err := v.session.ReadLines(v.active, start.Line, start.Line+1)
+		if err != nil {
+			return err
+		}
+		start.Byte = len(lines[0])
+	} else {
+		return nil
+	}
+	if _, err := v.session.Replace(v.active, rev, start, cursor, ""); err != nil {
+		return err
+	}
+	v.cursors[v.active] = start
+	return nil
+}
+
+func (v *View) Undo() error {
+	info, err := v.session.BufferInfo(v.active)
+	if err != nil {
+		return err
+	}
+	if _, err := v.session.Undo(v.active, info.Revision); err != nil {
+		return err
+	}
+	return v.Move(0, 0)
+}
+
+func (v *View) readCursor(cursor Position) (Position, string, Revision, error) {
+	info, err := v.session.BufferInfo(v.active)
+	if err != nil {
+		return Position{}, "", 0, err
+	}
+	cursor.Line = max(0, min(cursor.Line, info.LineCount-1))
+	lines, rev, err := v.session.ReadLines(v.active, cursor.Line, cursor.Line+1)
+	if err != nil {
+		return Position{}, "", 0, err
+	}
+	line := lines[0]
+	cursor.Byte = max(0, min(cursor.Byte, len(line)))
+	for cursor.Byte < len(line) && !utf8.RuneStart(line[cursor.Byte]) {
+		cursor.Byte--
+	}
+	return cursor, line, rev, nil
+}
