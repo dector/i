@@ -52,6 +52,10 @@ func (e *editor) key(event *tcell.EventKey) bool {
 		err = e.view.DeleteWord(input.Motion)
 	case vim.DeleteLine:
 		err = e.view.DeleteLine()
+	case vim.ChangeWord:
+		err = e.view.ChangeWord(input.Motion)
+	case vim.ChangeLine:
+		err = e.view.ChangeLine()
 	case vim.Undo:
 		err = e.view.Undo()
 	case vim.Command:

@@ -49,6 +49,13 @@ type replacement struct {
 	start, end Position
 	text       string
 	priorState Revision
+	group      Revision
+}
+
+// A change group joins only consecutive edits from the view that started it.
+// A different edit to the buffer breaks the group.
+type changeGroup struct {
+	id, lastRevision Revision
 }
 
 // AddBuffer creates a buffer from UTF-8 text with logical LF line breaks.
@@ -104,6 +111,10 @@ func (s *Session) ReadLines(id BufferID, start, end int) ([]string, Revision, er
 // revision. It returns the resulting revision. A no-op keeps the revision
 // unchanged and does not add an undo entry.
 func (s *Session) Replace(id BufferID, expected Revision, start, end Position, text string) (Revision, error) {
+	return s.replace(id, expected, start, end, text, nil)
+}
+
+func (s *Session) replace(id BufferID, expected Revision, start, end Position, text string, group *changeGroup) (Revision, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	b, err := s.bufferAtRevision(id, expected)
@@ -120,9 +131,15 @@ func (s *Session) Replace(id BufferID, expected Revision, start, end Position, t
 	if err := b.text.Replace(start, end, text); err != nil {
 		return 0, err
 	}
-	b.undo = append(b.undo, replacement{
-		start: start, end: endOfText(start, text), text: removed, priorState: b.state,
-	})
+	inverse := replacement{start: start, end: endOfText(start, text), text: removed, priorState: b.state}
+	if group != nil {
+		if group.lastRevision != b.revision {
+			group.id = b.revision + 1
+		}
+		group.lastRevision = b.revision + 1
+		inverse.group = group.id
+	}
+	b.undo = append(b.undo, inverse)
 	b.revision++
 	b.state = b.revision
 	return b.revision, nil
@@ -146,15 +163,24 @@ func (s *Session) undo(id BufferID, expected Revision) (Revision, Position, erro
 		return 0, Position{}, ErrNothingToUndo
 	}
 	last := len(b.undo) - 1
-	edit := b.undo[last]
-	if err := b.text.Replace(edit.start, edit.end, edit.text); err != nil {
-		return 0, Position{}, err
+	first := last
+	if group := b.undo[last].group; group != 0 {
+		for first > 0 && b.undo[first-1].group == group {
+			first--
+		}
 	}
-	b.undo[last] = replacement{}
-	b.undo = b.undo[:last]
-	b.state = edit.priorState
+	for i := last; i >= first; i-- {
+		edit := b.undo[i]
+		if err := b.text.Replace(edit.start, edit.end, edit.text); err != nil {
+			return 0, Position{}, err
+		}
+	}
+	start := b.undo[first].start
+	b.state = b.undo[first].priorState
+	clear(b.undo[first:])
+	b.undo = b.undo[:first]
 	b.revision++
-	return b.revision, edit.start, nil
+	return b.revision, start, nil
 }
 
 // The caller must hold s.mu while using the returned buffer.

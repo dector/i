@@ -32,6 +32,8 @@ const (
 	DeleteBack
 	DeleteWord
 	DeleteLine
+	ChangeWord
+	ChangeLine
 	Undo
 	Command
 )
@@ -48,14 +50,18 @@ type Parser struct {
 }
 
 func (p *Parser) Feed(mode core.Mode, key Key, char rune) Input {
-	if p.pending != 0 {
+	if pending := p.pending; pending != 0 {
 		p.pending = 0
 		if mode == core.Normal && key == Rune {
-			if char == 'd' {
-				return Input{Action: DeleteLine}
+			word, line := DeleteWord, DeleteLine
+			if pending == 'c' {
+				word, line = ChangeWord, ChangeLine
+			}
+			if char == pending {
+				return Input{Action: line}
 			}
 			if motion, ok := wordMotion(char); ok {
-				return Input{Action: DeleteWord, Motion: motion}
+				return Input{Action: word, Motion: motion}
 			}
 		}
 		return Input{}
@@ -93,7 +99,7 @@ func (p *Parser) Feed(mode core.Mode, key Key, char rune) Input {
 			return Input{Action: MoveUp}
 		case 'l':
 			return Input{Action: MoveRight}
-		case 'd':
+		case 'd', 'c':
 			p.pending = char
 		case 'i':
 			return Input{Action: EnterInsert}

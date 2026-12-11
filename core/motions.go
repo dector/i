@@ -77,6 +77,10 @@ func (b *Buffer) nextWordEnd(from Position, big bool) Position {
 	if !ok {
 		return from
 	}
+	return b.wordEndAtOrAfter(p, big)
+}
+
+func (b *Buffer) wordEndAtOrAfter(p Position, big bool) Position {
 	class := b.wordClassAt(p, big)
 	for {
 		next, ok := b.nextWordPosition(p)

@@ -17,6 +17,7 @@ type View struct {
 	active  BufferID
 	cursors map[BufferID]Position
 	mode    Mode
+	change  *changeGroup
 }
 
 func NewView(session *Session) *View {
@@ -27,14 +28,19 @@ func (v *View) Select(id BufferID) error {
 	if _, err := v.session.BufferInfo(id); err != nil {
 		return err
 	}
-	v.active, v.mode = id, Normal
+	v.active = id
+	v.SetMode(Normal)
 	return nil
 }
 
 func (v *View) Active() BufferID { return v.active }
 func (v *View) Cursor() Position { return v.cursors[v.active] }
 func (v *View) Mode() Mode       { return v.mode }
-func (v *View) SetMode(m Mode)   { v.mode = m }
+
+func (v *View) SetMode(m Mode) {
+	v.mode = m
+	v.change = nil
+}
 
 // Move moves by one line or one UTF-8 code point in the given direction.
 func (v *View) Move(lineStep, runeStep int) error {
@@ -71,7 +77,7 @@ func (v *View) InsertText(text string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := v.session.Replace(v.active, rev, cursor, cursor, text); err != nil {
+	if _, err := v.session.replace(v.active, rev, cursor, cursor, text, v.change); err != nil {
 		return err
 	}
 	v.cursors[v.active] = endOfText(cursor, text)
@@ -97,7 +103,7 @@ func (v *View) Backspace() error {
 	} else {
 		return nil
 	}
-	if _, err := v.session.Replace(v.active, rev, start, cursor, ""); err != nil {
+	if _, err := v.session.replace(v.active, rev, start, cursor, "", v.change); err != nil {
 		return err
 	}
 	v.cursors[v.active] = start
