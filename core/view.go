@@ -96,15 +96,24 @@ func (v *View) StartInsert() {
 }
 
 func (v *View) InsertText(text string) error {
+	return v.insertText(text, v.change)
+}
+
+// InsertPastedText inserts literal text as a separate undo step from typing.
+func (v *View) InsertPastedText(text string) error {
+	return v.insertText(text, nil)
+}
+
+func (v *View) insertText(text string, group *changeGroup) error {
 	cursor, _, rev, err := v.readCursor(v.Cursor())
 	if err != nil {
 		return err
 	}
-	return v.insertAt(cursor, rev, text)
+	return v.insertAt(cursor, rev, text, group)
 }
 
-func (v *View) insertAt(cursor Position, rev Revision, text string) error {
-	if _, err := v.session.replace(v.active, rev, cursor, cursor, text, v.change); err != nil {
+func (v *View) insertAt(cursor Position, rev Revision, text string, group *changeGroup) error {
+	if _, err := v.session.replace(v.active, rev, cursor, cursor, text, group); err != nil {
 		return err
 	}
 	v.cursors[v.active] = endOfText(cursor, text)

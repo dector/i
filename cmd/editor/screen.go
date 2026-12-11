@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"unicode"
 
 	"github.com/gdamore/tcell/v2"
@@ -25,6 +26,8 @@ type editor struct {
 	command     string
 	message     string
 	listing     []core.BufferStatus
+	pasting     bool
+	paste       strings.Builder
 }
 
 func (e *editor) draw() {

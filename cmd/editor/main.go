@@ -44,12 +44,17 @@ func run(paths []string) error {
 		return err
 	}
 	defer screen.Fini()
+	screen.EnablePaste()
 	tui := editor{screen: screen, session: &session, view: view}
 	for {
-		tui.draw()
+		if !tui.pasting {
+			tui.draw()
+		}
 		switch event := screen.PollEvent().(type) {
 		case *tcell.EventResize:
 			screen.Sync()
+		case *tcell.EventPaste:
+			tui.pasteEvent(event)
 		case *tcell.EventKey:
 			if tui.key(event) {
 				return nil

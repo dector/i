@@ -30,7 +30,7 @@ func (v *View) InsertNewline() error {
 	}
 	// When splitting inside the indentation, the suffix already contains
 	// the whitespace after the cursor.
-	return v.insertAt(cursor, rev, "\n"+leadingIndent(line[:cursor.Byte]))
+	return v.insertAt(cursor, rev, "\n"+leadingIndent(line[:cursor.Byte]), v.change)
 }
 
 func leadingIndent(line string) string {

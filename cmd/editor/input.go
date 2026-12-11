@@ -15,6 +15,12 @@ import (
 )
 
 func (e *editor) key(event *tcell.EventKey) bool {
+	if e.pasting {
+		if e.view.Mode() == core.Insert {
+			e.pasteKey(event)
+		}
+		return false
+	}
 	e.message = ""
 	if e.listing != nil {
 		e.listing = nil
@@ -82,6 +88,43 @@ func (e *editor) key(event *tcell.EventKey) bool {
 		e.message = err.Error()
 	}
 	return false
+}
+
+func (e *editor) pasteEvent(event *tcell.EventPaste) {
+	if event.Start() {
+		e.pasting = true
+		return
+	}
+	if !e.pasting {
+		return
+	}
+	e.pasting = false
+	text := e.paste.String()
+	e.paste.Reset()
+	if text == "" {
+		return
+	}
+	// The core uses logical LF breaks; preserve a pasted CRLF as one break.
+	text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
+	e.message = ""
+	if err := e.view.InsertPastedText(text); err != nil {
+		e.message = err.Error()
+	}
+}
+
+func (e *editor) pasteKey(event *tcell.EventKey) {
+	switch event.Key() {
+	case tcell.KeyRune:
+		if !unicode.IsControl(event.Rune()) && event.Modifiers()&(tcell.ModAlt|tcell.ModCtrl) == 0 {
+			e.paste.WriteRune(event.Rune())
+		}
+	case tcell.KeyTab:
+		e.paste.WriteByte('\t')
+	case tcell.KeyEnter:
+		e.paste.WriteByte('\r')
+	case tcell.KeyCtrlJ:
+		e.paste.WriteByte('\n')
+	}
 }
 
 func translateKey(event *tcell.EventKey) (vim.Key, bool) {
