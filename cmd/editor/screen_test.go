@@ -1,0 +1,115 @@
+package main
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/gdamore/tcell/v2"
+
+	"i/core"
+)
+
+func TestLineNumberGutter(t *testing.T) {
+	e, screen := editorWithScreen(t, strings.Repeat("text\n", 10), 32, 5)
+	e.draw()
+	if got := screenText(screen, 0, 7); got != " 1 text" {
+		t.Fatalf("first row = %q; want right-aligned line 1", got)
+	}
+	assertScreenCursor(t, screen, 3, 0)
+
+	for _, r := range "10G" {
+		e.key(tcell.NewEventKey(tcell.KeyRune, r, tcell.ModNone))
+	}
+	e.draw()
+	if got := screenText(screen, 0, 7); got != " 7 text" {
+		t.Fatalf("first row after scrolling = %q; want line 7", got)
+	}
+	if got := screenText(screen, 3, 7); got != "10 text" {
+		t.Fatalf("last row after scrolling = %q; want line 10", got)
+	}
+	if got := screenText(screen, 4, 32); !strings.Contains(got, "10:1") {
+		t.Fatalf("status = %q; want column 1 regardless of gutter width", got)
+	}
+	assertScreenCursor(t, screen, 3, 3)
+
+	// A final newline leaves an editable buffer row, not a numbered file line.
+	if err := e.view.MoveMotion(core.ToDown, 1); err != nil {
+		t.Fatal(err)
+	}
+	e.draw()
+	if got := screenText(screen, 3, 3); got != "   " {
+		t.Fatalf("gutter after final newline = %q; want blank", got)
+	}
+
+	e.key(tcell.NewEventKey(tcell.KeyRune, ':', tcell.ModNone))
+	e.draw()
+	if got := screenText(screen, 4, 1); got != ":" {
+		t.Fatalf("prompt = %q; want colon at screen column 0", got)
+	}
+	assertScreenCursor(t, screen, 1, 4)
+}
+
+func TestGutterStaysFixedDuringHorizontalScroll(t *testing.T) {
+	e, screen := editorWithScreen(t, "a\t界bcdef", 8, 2)
+	if err := e.view.MoveMotion(core.ToRight, 5); err != nil {
+		t.Fatal(err)
+	}
+	e.view.ToggleVisual(false)
+	e.draw()
+	if got := screenText(screen, 0, 2); got != "1 " {
+		t.Fatalf("gutter after horizontal scroll = %q; want line 1", got)
+	}
+	if r, _, _, width := screen.GetContent(3, 0); r != '界' || width != 2 {
+		t.Fatalf("wide glyph after tab and scroll = %q (width %d); want 界 (width 2)", r, width)
+	}
+	assertScreenCursor(t, screen, 7, 0)
+	r, _, style, _ := screen.GetContent(7, 0)
+	_, _, attrs := style.Decompose()
+	if r != 'd' || attrs&tcell.AttrReverse == 0 {
+		t.Fatalf("cell at cursor = %q (attrs %v); want selected d", r, attrs)
+	}
+
+	screen.SetSize(2, 2)
+	e.draw()
+	if got := screenText(screen, 0, 2); got != "cd" {
+		t.Fatalf("narrow row = %q; want text without gutter", got)
+	}
+	assertScreenCursor(t, screen, 1, 0)
+}
+
+func editorWithScreen(t *testing.T, text string, width, height int) (*editor, tcell.SimulationScreen) {
+	t.Helper()
+	screen := tcell.NewSimulationScreen("UTF-8")
+	if err := screen.Init(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(screen.Fini)
+	screen.SetSize(width, height)
+
+	session := new(core.Session)
+	id, err := session.AddBuffer(text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view := core.NewView(session)
+	if err := view.Select(id); err != nil {
+		t.Fatal(err)
+	}
+	return &editor{screen: screen, session: session, view: view}, screen
+}
+
+func screenText(screen tcell.Screen, y, width int) string {
+	var text strings.Builder
+	for x := 0; x < width; x++ {
+		r, _, _, _ := screen.GetContent(x, y)
+		text.WriteRune(r)
+	}
+	return text.String()
+}
+
+func assertScreenCursor(t *testing.T, screen tcell.SimulationScreen, wantX, wantY int) {
+	t.Helper()
+	if x, y, visible := screen.GetCursor(); !visible || x != wantX || y != wantY {
+		t.Fatalf("cursor = (%d, %d), visible = %v; want (%d, %d), visible", x, y, visible, wantX, wantY)
+	}
+}

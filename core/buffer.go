@@ -43,6 +43,15 @@ func (b *Buffer) LineCount() int {
 	return len(b.lines) - (b.gapEnd - b.gapStart)
 }
 
+// fileLineCount excludes the empty storage line after a final newline.
+func (b *Buffer) fileLineCount() int {
+	count := b.LineCount()
+	if count > 1 && b.lineText(count-1) == "" {
+		return count - 1
+	}
+	return count
+}
+
 // ReadLines returns the lines in [start, end), without their line breaks.
 // The returned slice is independent of the buffer; line text is not copied.
 func (b *Buffer) ReadLines(start, end int) ([]string, error) {

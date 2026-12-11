@@ -117,11 +117,7 @@ func (b *Buffer) motionTarget(from Position, motion Motion, count int) (Position
 	case ToLineEnd:
 		return b.lastRune(from.Line + min(count-1, b.LineCount()-1-from.Line)), nil
 	case ToLineNumber, ToLastLine:
-		last := b.LineCount() - 1
-		// The empty slot after a final newline isn't a numbered file line.
-		if last > 0 && b.lineText(last) == "" {
-			last--
-		}
+		last := b.fileLineCount() - 1
 		line := last
 		if motion == ToLineNumber {
 			line = min(count-1, last)

@@ -13,6 +13,7 @@
 - Apply edits in order within a shared session. Design for multiple tools working on the same live buffers, but ship only the in-process TUI for now.
 - Keep Vim key parsing in a reusable Go package with no terminal dependency. It tracks pending keys per view and turns sequences such as `2dw` into typed actions. The TUI reads keys, renders the viewport, and handles display concerns such as tab widths.
 - Let clients read a range of lines without copying the entire buffer on every redraw.
+- Show absolute line numbers in a fixed TUI gutter. Hide the gutter if the terminal is too narrow to fit it alongside the text.
 
 ## Text and edits
 

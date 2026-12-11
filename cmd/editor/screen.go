@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"path/filepath"
+	"strconv"
 	"unicode"
 
 	"github.com/gdamore/tcell/v2"
@@ -52,7 +53,7 @@ func (e *editor) draw() {
 	}
 
 	id, cursor := e.view.Active(), e.view.Cursor()
-	cursorX, visible, err := e.drawBuffer(id, cursor, width, height-1)
+	col, cursorX, err := e.drawBuffer(id, cursor, width, height-1)
 	if err != nil {
 		e.message = err.Error()
 	}
@@ -78,45 +79,55 @@ func (e *editor) draw() {
 		}
 		for _, b := range buffers {
 			if b.ID == id {
-				status = fmt.Sprintf(" %s  [%d] %s%s  %d:%d", mode, id, filepath.Base(b.Path), dirtyMark(b), cursor.Line+1, cursorX+1)
+				status = fmt.Sprintf(" %s  [%d] %s%s  %d:%d", mode, id, filepath.Base(b.Path), dirtyMark(b), cursor.Line+1, col+1)
 				break
 			}
 		}
 	}
 	e.drawStatus(status, width, height)
-	if visible {
-		e.screen.ShowCursor(cursorX-e.left, cursor.Line-e.top)
+	if cursorX >= 0 {
+		e.screen.ShowCursor(cursorX, cursor.Line-e.top)
 	}
 }
 
-func (e *editor) drawBuffer(id core.BufferID, cursor core.Position, width, rows int) (int, bool, error) {
+// drawBuffer returns the cursor's text column and its screen x (-1 if hidden).
+func (e *editor) drawBuffer(id core.BufferID, cursor core.Position, width, rows int) (int, int, error) {
 	if rows < 1 {
-		return 0, false, nil
+		return 0, -1, nil
 	}
 	info, err := e.session.BufferInfo(id)
 	if err != nil {
-		return 0, false, err
+		return 0, -1, err
 	}
 	e.top = min(e.top, cursor.Line)
 	e.top = max(e.top, cursor.Line-rows+1)
 	lines, _, err := e.session.ReadLines(id, e.top, min(e.top+rows, info.LineCount))
 	if err != nil {
-		return 0, false, err
+		return 0, -1, err
 	}
 
-	col, visible := 0, false
+	gutter := len(strconv.Itoa(info.FileLineCount)) + 1 // digits and a space
+	if gutter >= width {
+		gutter = 0 // Always leave room for text.
+	}
+	textWidth := width - gutter
+	col, cursorX := 0, -1
 	if y := cursor.Line - e.top; y >= 0 && y < len(lines) && cursor.Byte <= len(lines[y]) {
 		col = screenColumn(lines[y][:cursor.Byte])
-		e.left = max(min(e.left, col), col-width+1)
-		visible = true
+		e.left = max(min(e.left, col), col-textWidth+1)
+		cursorX = gutter + col - e.left
 	}
 	selection, visual := e.view.Selection()
 	for y, line := range lines {
 		lineNumber := e.top + y
+		if gutter > 0 && lineNumber < info.FileLineCount {
+			label := fmt.Sprintf("%*d", gutter-1, lineNumber+1)
+			e.drawText(y, label, 0, gutter-1, tcell.StyleDefault.Dim(true))
+		}
 		start, end := selectedBytes(selection, visual, lineNumber, len(line))
-		e.drawLine(y, line, e.left, width, tcell.StyleDefault, start, end)
+		e.drawLine(gutter, y, line, e.left, textWidth, tcell.StyleDefault, start, end)
 	}
-	return col, visible, nil
+	return col, cursorX, nil
 }
 
 func (e *editor) drawStatus(text string, width, height int) {
@@ -142,10 +153,10 @@ func selectedBytes(s core.Selection, visual bool, line, length int) (int, int) {
 }
 
 func (e *editor) drawText(y int, text string, left, width int, style tcell.Style) {
-	e.drawLine(y, text, left, width, style, 0, 0)
+	e.drawLine(0, y, text, left, width, style, 0, 0)
 }
 
-func (e *editor) drawLine(y int, text string, left, width int, style tcell.Style, start, end int) {
+func (e *editor) drawLine(origin, y int, text string, left, width int, style tcell.Style, start, end int) {
 	col := 0
 	highlight := style.Reverse(true)
 	for i, r := range text {
@@ -157,19 +168,19 @@ func (e *editor) drawLine(y int, text string, left, width int, style tcell.Style
 		selected := start <= i && i < end
 		if r == '\t' && selected {
 			for cell := max(0, x); cell < min(width, x+size); cell++ {
-				e.screen.SetContent(cell, y, ' ', nil, highlight)
+				e.screen.SetContent(origin+cell, y, ' ', nil, highlight)
 			}
 		} else if size > 0 && x >= 0 && x+size <= width && r != '\t' {
 			glyphStyle := style
 			if selected {
 				glyphStyle = highlight
 			}
-			e.screen.SetContent(x, y, glyph, nil, glyphStyle)
+			e.screen.SetContent(origin+x, y, glyph, nil, glyphStyle)
 		}
 		col += size
 	}
 	if x := col - left; x >= 0 && x < width && start <= len(text) && len(text) < end {
-		e.screen.SetContent(x, y, ' ', nil, highlight)
+		e.screen.SetContent(origin+x, y, ' ', nil, highlight)
 	}
 }
 

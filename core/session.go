@@ -26,8 +26,9 @@ type Revision uint64
 
 // BufferInfo describes a buffer at a single revision.
 type BufferInfo struct {
-	LineCount int
-	Revision  Revision
+	LineCount     int // Logical lines, including the empty line after a final newline.
+	FileLineCount int // Numbered file lines; at least one, even for an empty buffer.
+	Revision      Revision
 }
 
 // Session owns a set of buffers and serializes edits across them. Its zero
@@ -84,7 +85,7 @@ func (s *Session) addBuffer(buf *Buffer, file *bufferFile) BufferID {
 	return s.nextID
 }
 
-// BufferInfo returns the buffer's current line count and revision.
+// BufferInfo returns the buffer's current line counts and revision.
 func (s *Session) BufferInfo(id BufferID) (BufferInfo, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -92,7 +93,7 @@ func (s *Session) BufferInfo(id BufferID) (BufferInfo, error) {
 	if b == nil {
 		return BufferInfo{}, ErrUnknownBuffer
 	}
-	return BufferInfo{LineCount: b.text.LineCount(), Revision: b.revision}, nil
+	return BufferInfo{LineCount: b.text.LineCount(), FileLineCount: b.text.fileLineCount(), Revision: b.revision}, nil
 }
 
 // ReadLines returns the lines in [start, end) and the revision they came from.
