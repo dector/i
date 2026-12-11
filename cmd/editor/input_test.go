@@ -1,0 +1,78 @@
+package main
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/gdamore/tcell/v2"
+
+	"i/core"
+)
+
+func TestAppendAndDeleteKeys(t *testing.T) {
+	for _, tc := range []struct {
+		name, before, keys, after string
+		cursor                    core.Position
+	}{
+		{"append after a Unicode character", "猫尾", "aXY\x1b", "猫XY尾", core.Position{Byte: 4}},
+		{"append at end of line", "猫尾\nnext", "AXY\x1b", "猫尾XY\nnext", core.Position{Byte: 7}},
+		{"append on an empty line", "\nnext", "aXY\x1b", "XY\nnext", core.Position{Byte: 1}},
+		{"delete a Unicode character", "猫尾", "x", "尾", core.Position{}},
+		{"counted delete", "猫尾xend", "3x", "end", core.Position{}},
+		{"delete stops at line break", "猫尾x\nnext", "l3x", "猫\nnext", core.Position{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e, _ := editorWithScreen(t, tc.before, 20, 4)
+			for _, r := range tc.keys {
+				key := tcell.KeyRune
+				if r == '\x1b' {
+					key = tcell.KeyEsc
+				}
+				e.key(tcell.NewEventKey(key, r, tcell.ModNone))
+				if e.message != "" {
+					t.Fatalf("key %q: %s", r, e.message)
+				}
+			}
+			assertBufferText(t, e, tc.after)
+			if mode, cursor := e.view.Mode(), e.view.Cursor(); mode != core.Normal || cursor != tc.cursor {
+				t.Fatalf("mode = %v, cursor = %+v; want Normal, %+v", mode, cursor, tc.cursor)
+			}
+
+			e.key(tcell.NewEventKey(tcell.KeyRune, 'u', tcell.ModNone))
+			assertBufferText(t, e, tc.before)
+		})
+	}
+}
+
+func TestDeleteKeyOnEmptyLine(t *testing.T) {
+	e, _ := editorWithScreen(t, "\nnext", 20, 4)
+	id := e.view.Active()
+	before, err := e.session.BufferInfo(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.key(tcell.NewEventKey(tcell.KeyRune, 'x', tcell.ModNone))
+	after, err := e.session.BufferInfo(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before != after || e.message != "" {
+		t.Fatalf("x on empty line: buffer info changed from %+v to %+v; message = %q", before, after, e.message)
+	}
+}
+
+func assertBufferText(t *testing.T, e *editor, want string) {
+	t.Helper()
+	id := e.view.Active()
+	info, err := e.session.BufferInfo(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines, _, err := e.session.ReadLines(id, 0, info.LineCount)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(lines, "\n"); got != want {
+		t.Fatalf("buffer = %q; want %q", got, want)
+	}
+}

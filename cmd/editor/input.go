@@ -34,6 +34,8 @@ func (e *editor) key(event *tcell.EventKey) bool {
 		err = e.view.MoveMotion(input.Motion, input.Count)
 	case vim.EnterInsert:
 		e.view.StartInsert()
+	case vim.AppendAfter, vim.AppendEnd:
+		err = e.view.StartAppend(input.Action == vim.AppendEnd)
 	case vim.EnterNormal:
 		if e.view.Mode() == core.Insert {
 			e.view.EndInsert()

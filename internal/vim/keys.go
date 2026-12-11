@@ -32,6 +32,8 @@ const (
 	Ignore Action = iota
 	Move
 	EnterInsert
+	AppendAfter
+	AppendEnd
 	EnterNormal
 	InsertText
 	DeleteBack
@@ -192,6 +194,12 @@ func (p *Parser) Feed(mode core.Mode, key Key, char rune) Input {
 		switch char {
 		case 'i':
 			return Input{Action: EnterInsert}
+		case 'a':
+			return Input{Action: AppendAfter}
+		case 'A':
+			return Input{Action: AppendEnd}
+		case 'x':
+			return motionInput('d', core.ToRight, count)
 		case 'o':
 			return Input{Action: OpenBelow}
 		case 'O':

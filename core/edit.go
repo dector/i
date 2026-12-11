@@ -5,6 +5,23 @@ import (
 	"unicode/utf8"
 )
 
+// StartAppend starts Insert mode after the cursor or at the end of its line.
+func (v *View) StartAppend(atEnd bool) error {
+	cursor, line, _, err := v.readCursor(v.Cursor())
+	if err != nil {
+		return err
+	}
+	if atEnd {
+		cursor.Byte = len(line)
+	} else if cursor.Byte < len(line) {
+		_, size := utf8.DecodeRuneInString(line[cursor.Byte:])
+		cursor.Byte += size
+	}
+	v.cursors[v.active] = cursor
+	v.StartInsert()
+	return nil
+}
+
 // OpenLine inserts a line above or below the cursor and starts Insert mode.
 func (v *View) OpenLine(above bool) error {
 	cursor, line, rev, err := v.readCursor(v.Cursor())

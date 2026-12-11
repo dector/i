@@ -111,6 +111,10 @@ func (b *Buffer) operatorRange(from Position, op Operator, motion Motion, count 
 		return b.lineOperatorRange(op, min(from.Line, target.Line), max(from.Line, target.Line)), nil
 	case ToRight:
 		r.end = target
+		if op == Delete && from != target && target.Byte == len(b.lineText(from.Line)) {
+			// x and dl leave the cursor on the last remaining character.
+			r.cursor = b.offsetRune(from, -1)
+		}
 	case ToLineEnd:
 		r.end = b.afterRune(target)
 	case ToUp, ToDown:
