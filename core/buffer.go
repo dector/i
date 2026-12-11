@@ -59,8 +59,7 @@ func (b *Buffer) ReadLines(start, end int) ([]string, error) {
 // Replace replaces [start, end) with text containing logical LF line breaks.
 // Invalid ranges or invalid UTF-8 leave the buffer unchanged.
 func (b *Buffer) Replace(start, end Position, text string) error {
-	if end.Line < start.Line || (end.Line == start.Line && end.Byte < start.Byte) ||
-		!b.validPosition(start) || !b.validPosition(end) {
+	if !b.validRange(start, end) {
 		return ErrInvalidRange
 	}
 	if !utf8.ValidString(text) {
@@ -108,6 +107,30 @@ func (b *Buffer) lineIndex(line int) int {
 		return line + (b.gapEnd - b.gapStart)
 	}
 	return line
+}
+
+func (b *Buffer) validRange(start, end Position) bool {
+	return (end.Line > start.Line || (end.Line == start.Line && end.Byte >= start.Byte)) &&
+		b.validPosition(start) && b.validPosition(end)
+}
+
+// rangeText copies the text in a validated range for the undo history.
+func (b *Buffer) rangeText(start, end Position) string {
+	first := b.lines[b.lineIndex(start.Line)]
+	if start.Line == end.Line {
+		// Don't retain the backing string just to remember a small deletion.
+		return strings.Clone(first[start.Byte:end.Byte])
+	}
+
+	var text strings.Builder
+	text.WriteString(first[start.Byte:])
+	for line := start.Line + 1; line < end.Line; line++ {
+		text.WriteByte('\n')
+		text.WriteString(b.lines[b.lineIndex(line)])
+	}
+	text.WriteByte('\n')
+	text.WriteString(b.lines[b.lineIndex(end.Line)][:end.Byte])
+	return text.String()
 }
 
 func (b *Buffer) validPosition(p Position) bool {
