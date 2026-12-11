@@ -21,6 +21,9 @@ type View struct {
 	mode    Mode
 	anchor  Position
 	change  *changeGroup
+
+	searchPattern  string
+	searchBackward bool
 }
 
 func NewView(session *Session) *View {

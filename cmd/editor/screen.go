@@ -18,11 +18,12 @@ type editor struct {
 	view    *core.View
 	parser  vim.Parser
 
-	top, left int
-	prompt    bool
-	command   string
-	message   string
-	listing   bool
+	top, left   int
+	prompt      rune
+	promptCount int
+	command     string
+	message     string
+	listing     bool
 }
 
 func (e *editor) draw() {
@@ -55,8 +56,8 @@ func (e *editor) draw() {
 	if err != nil {
 		e.message = err.Error()
 	}
-	if e.prompt {
-		t := ":" + e.command
+	if e.prompt != 0 {
+		t := string(e.prompt) + e.command
 		col := screenColumn(t)
 		left := max(0, col-width+1)
 		e.drawText(height-1, t, left, width, tcell.StyleDefault.Reverse(true))

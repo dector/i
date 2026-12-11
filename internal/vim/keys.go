@@ -16,6 +16,10 @@ const (
 	Up
 	Right
 	CtrlR
+	CtrlD
+	CtrlU
+	CtrlF
+	CtrlB
 )
 
 type Action int
@@ -37,6 +41,13 @@ const (
 	PasteBefore
 	Undo
 	Redo
+	HalfDown
+	HalfUp
+	PageDown
+	PageUp
+	SearchPrompt
+	SearchNext
+	SearchPrevious
 	Command
 )
 
@@ -120,6 +131,25 @@ func (p *Parser) Feed(mode core.Mode, key Key, char rune) Input {
 	}
 	if key == Rune && char == 'V' {
 		return Input{Action: ToggleVisualLine}
+	}
+	switch key {
+	case CtrlD:
+		return Input{Action: HalfDown, Count: count}
+	case CtrlU:
+		return Input{Action: HalfUp, Count: count}
+	case CtrlF:
+		return Input{Action: PageDown, Count: count}
+	case CtrlB:
+		return Input{Action: PageUp, Count: count}
+	case Rune:
+		switch char {
+		case '/', '?':
+			return Input{Action: SearchPrompt, Rune: char, Count: count}
+		case 'n':
+			return Input{Action: SearchNext, Count: count}
+		case 'N':
+			return Input{Action: SearchPrevious, Count: count}
+		}
 	}
 	if visual {
 		return Input{}

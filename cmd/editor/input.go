@@ -19,7 +19,7 @@ func (e *editor) key(event *tcell.EventKey) bool {
 		e.listing = false
 		return false
 	}
-	if e.prompt {
+	if e.prompt != 0 {
 		return e.promptKey(event)
 	}
 
@@ -64,8 +64,14 @@ func (e *editor) key(event *tcell.EventKey) bool {
 				break
 			}
 		}
+	case vim.HalfDown, vim.HalfUp, vim.PageDown, vim.PageUp:
+		err = e.scroll(input.Action, input.Count)
+	case vim.SearchPrompt:
+		e.prompt, e.promptCount = input.Rune, input.Count
+	case vim.SearchNext, vim.SearchPrevious:
+		err = e.view.RepeatSearch(input.Action == vim.SearchPrevious, input.Count)
 	case vim.Command:
-		e.prompt = true
+		e.prompt = ':'
 	}
 	if err != nil {
 		e.message = err.Error()
@@ -95,6 +101,14 @@ func translateKey(event *tcell.EventKey) (vim.Key, bool) {
 		return vim.Right, true
 	case tcell.KeyCtrlR:
 		return vim.CtrlR, true
+	case tcell.KeyCtrlD:
+		return vim.CtrlD, true
+	case tcell.KeyCtrlU:
+		return vim.CtrlU, true
+	case tcell.KeyCtrlF:
+		return vim.CtrlF, true
+	case tcell.KeyCtrlB:
+		return vim.CtrlB, true
 	default:
 		return 0, false
 	}
@@ -107,18 +121,24 @@ func (e *editor) promptKey(event *tcell.EventKey) bool {
 	}
 	switch key {
 	case vim.Escape:
-		e.prompt, e.command = false, ""
+		e.prompt, e.command = 0, ""
 	case vim.Enter:
-		command := e.command
-		e.prompt, e.command = false, ""
-		quit, err := e.runCommand(command)
+		prompt, command := e.prompt, e.command
+		e.prompt, e.command = 0, ""
+		var quit bool
+		var err error
+		if prompt == ':' {
+			quit, err = e.runCommand(command)
+		} else {
+			err = e.view.Search(command, prompt == '?', e.promptCount)
+		}
 		if err != nil {
 			e.message = err.Error()
 		}
 		return quit
 	case vim.Backspace:
 		if e.command == "" {
-			e.prompt = false
+			e.prompt = 0
 		} else {
 			_, n := utf8.DecodeLastRuneInString(e.command)
 			e.command = e.command[:len(e.command)-n]
@@ -127,6 +147,29 @@ func (e *editor) promptKey(event *tcell.EventKey) bool {
 		e.command += string(event.Rune())
 	}
 	return false
+}
+
+func (e *editor) scroll(action vim.Action, count int) error {
+	_, height := e.screen.Size()
+	rows := max(1, height-1)
+	step := max(1, rows-2) // Keep two lines of context on a full page.
+	if action == vim.HalfDown || action == vim.HalfUp {
+		step = max(1, rows/2)
+	}
+	info, err := e.session.BufferInfo(e.view.Active())
+	if err != nil {
+		return err
+	}
+	step = min(info.LineCount, step*count)
+	motion, delta := core.ToDown, step
+	if action == vim.HalfUp || action == vim.PageUp {
+		motion, delta = core.ToUp, -step
+	}
+	if err := e.view.MoveMotion(motion, step); err != nil {
+		return err
+	}
+	e.top = max(0, min(e.top+delta, info.LineCount-rows))
+	return nil
 }
 
 func (e *editor) runCommand(command string) (bool, error) {
