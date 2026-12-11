@@ -71,6 +71,87 @@ func TestSaveRefusesExternalChanges(t *testing.T) {
 	}
 }
 
+func TestSaveNewFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "new.go")
+	session := new(core.Session)
+	id, err := session.OpenFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("after open, Lstat = %v; want ErrNotExist", err)
+	}
+	if status := session.Buffers()[0]; status.Dirty {
+		t.Fatalf("new buffer is dirty: %+v", status)
+	}
+	assertSessionText(t, session, id, "")
+	if err := session.SaveFile(id); err != nil {
+		t.Fatal(err)
+	}
+	assertFileText(t, path, "")
+
+	rev := assertSessionText(t, session, id, "")
+	at := core.Position{}
+	if _, err := session.Replace(id, rev, at, at, "package main\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := session.SaveFile(id); err != nil {
+		t.Fatal(err)
+	}
+	assertFileText(t, path, "package main\n")
+}
+
+func TestFirstSaveRefusesNewlyAppearedFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "new.go")
+	session := new(core.Session)
+	id, err := session.OpenFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rev := assertSessionText(t, session, id, "")
+	at := core.Position{}
+	rev, err = session.Replace(id, rev, at, at, "local\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("external\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if reopened, err := session.OpenFile(path); err != nil || reopened != id {
+		t.Fatalf("reopen = %d, %v; want original buffer %d", reopened, err, id)
+	}
+	if err := session.SaveFile(id); !errors.Is(err, core.ErrFileChanged) {
+		t.Fatalf("save = %v; want ErrFileChanged", err)
+	}
+	assertFileText(t, path, "external\n")
+	if got := assertSessionText(t, session, id, "local\n"); got != rev || !session.Buffers()[0].Dirty {
+		t.Fatalf("failed save changed the buffer state (revision %d → %d)", rev, got)
+	}
+}
+
+func TestNewFileRequiresExistingParentAndUnusedName(t *testing.T) {
+	dir := t.TempDir()
+	missing := filepath.Join(dir, "missing", "new.go")
+	session := new(core.Session)
+	for _, path := range []string{missing, dir} {
+		if _, err := session.OpenFile(path); err == nil {
+			t.Errorf("opened invalid new-file path %s", path)
+		}
+	}
+	if len(session.Buffers()) != 0 {
+		t.Fatal("failed opens created buffers")
+	}
+	t.Run("dangling symlink", func(t *testing.T) {
+		link := filepath.Join(dir, "dangling.go")
+		if err := os.Symlink(filepath.Join(dir, "target.go"), link); err != nil {
+			t.Skipf("symlink unavailable: %v", err)
+		}
+		if _, err := session.OpenFile(link); err == nil {
+			t.Fatal("opened a dangling symlink as a new file")
+		}
+	})
+}
+
 func openTestFile(t *testing.T, text string) (*core.Session, core.BufferID, string) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "sample.go")

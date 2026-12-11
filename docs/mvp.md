@@ -29,7 +29,8 @@
 
 - Support multiple open files from the first milestone, with one visible pane. Start with `editor a.go b.go`, `:e <path>` to open a file, `:ls` to list buffers, and `:b <number>` to switch. Switching preserves unsaved text, undo history, and the last cursor position in each file.
 - Preserve consistent LF or CRLF line endings and whether the file has a final newline. Represent either line-ending style as logical line breaks in the core. Warn before normalizing mixed line endings rather than silently rewriting them.
-- `:w` saves the current buffer. Check on save for content changes on disk since the file was opened or last saved. If the file changed externally, refuse to overwrite it and keep the unsaved buffer intact.
+- Opening a new path in an existing directory starts an empty buffer without creating a file. An untouched new buffer does not block quitting.
+- `:w` saves the current buffer. On the first save of a new file, refuse to overwrite anything that appeared at the path after opening it. For existing files, check on save for content changes on disk since the file was opened or last saved. If the file changed externally, refuse to overwrite it and keep the unsaved buffer intact.
 - `:q` exits only when all buffers are clean; otherwise it names the unsaved files. `:wq` saves the current buffer and then follows the same quit rule. If saving fails, the editor stays open. `:q!` exits and discards unsaved changes in all buffers.
 - The `:` prompt is a small command set, not a general Ex parser. File operations are also available directly through the core API.
 

@@ -23,10 +23,11 @@ var (
 )
 
 type bufferFile struct {
-	path  string
-	eol   string
-	hash  [sha256.Size]byte
-	saved Revision
+	path    string
+	eol     string
+	hash    [sha256.Size]byte
+	saved   Revision
+	missing bool // The path did not exist when the buffer was opened.
 }
 
 // BufferStatus describes an open buffer and whether its text is unsaved.
@@ -54,25 +55,40 @@ func (s *Session) Buffers() []BufferStatus {
 	return statuses
 }
 
-// OpenFile loads an existing UTF-8 file or returns its open buffer ID.
+// OpenFile loads a UTF-8 file or opens an empty buffer for a new file in an
+// existing directory. If the path is already open it returns that buffer ID.
 func (s *Session) OpenFile(path string) (BufferID, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return 0, err
 	}
-	path, err = filepath.EvalSymlinks(abs)
+	dir, err := filepath.EvalSymlinks(filepath.Dir(abs))
 	if err != nil {
 		return 0, err
 	}
+	path = filepath.Join(dir, filepath.Base(abs))
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for id, b := range s.buffers {
-		if b.file != nil && b.file.path == path {
+	if id := s.openBufferID(path); id != 0 {
+		return id, nil
+	}
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return 0, err
+	}
+	if err == nil && resolved != path {
+		path = resolved
+		if id := s.openBufferID(path); id != 0 {
 			return id, nil
 		}
 	}
+	// Use Lstat via readRegularFile so a dangling symlink isn't treated as absent.
 	data, _, err := readRegularFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		buf, _ := NewBuffer("")
+		return s.addBuffer(buf, &bufferFile{path: path, eol: "\n", saved: 1, missing: true}), nil
+	}
 	if err != nil {
 		return 0, fmt.Errorf("%s: %w", path, err)
 	}
@@ -92,8 +108,18 @@ func (s *Session) OpenFile(path string) (BufferID, error) {
 	return s.addBuffer(buf, &bufferFile{path: path, eol: eol, hash: sha256.Sum256(data), saved: 1}), nil
 }
 
+// The caller must hold the session lock.
+func (s *Session) openBufferID(path string) BufferID {
+	for id, b := range s.buffers {
+		if b.file != nil && b.file.path == path {
+			return id
+		}
+	}
+	return 0
+}
+
 // SaveFile writes a file-backed buffer, preserving its line ending style.
-// It checks the on-disk contents before replacing the file.
+// It refuses to overwrite a newly appeared file or one that changed on disk.
 func (s *Session) SaveFile(id BufferID) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -105,7 +131,7 @@ func (s *Session) SaveFile(id BufferID) error {
 	if f == nil {
 		return ErrNoFile
 	}
-	if b.state == f.saved {
+	if !f.missing && b.state == f.saved {
 		_, err := f.checkDisk()
 		return err
 	}
@@ -119,6 +145,7 @@ func (s *Session) SaveFile(id BufferID) error {
 	}
 	f.hash = sha256.Sum256([]byte(text))
 	f.saved = b.state
+	f.missing = false
 	return nil
 }
 
@@ -130,6 +157,17 @@ func (f *bufferFile) write(text string) error {
 	defer os.Remove(tmp.Name())
 	defer tmp.Close()
 	if _, err := io.WriteString(tmp, text); err != nil {
+		return err
+	}
+	if f.missing {
+		if err := tmp.Close(); err != nil {
+			return err
+		}
+		// Publish the completed file atomically without replacing an existing entry.
+		err := os.Link(tmp.Name(), f.path)
+		if errors.Is(err, fs.ErrExist) {
+			return ErrFileChanged
+		}
 		return err
 	}
 	mode, err := f.checkDisk()

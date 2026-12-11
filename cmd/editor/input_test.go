@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -58,6 +60,34 @@ func TestDeleteKeyOnEmptyLine(t *testing.T) {
 	}
 	if before != after || e.message != "" {
 		t.Fatalf("x on empty line: buffer info changed from %+v to %+v; message = %q", before, after, e.message)
+	}
+}
+
+func TestEditNewFile(t *testing.T) {
+	e, _ := editorWithScreen(t, "original", 20, 4)
+	path := filepath.Join(t.TempDir(), "new file.go")
+	if quit, err := e.runCommand("e " + path); quit || err != nil {
+		t.Fatalf(":e = quit %v, error %v; want to open a buffer", quit, err)
+	}
+	assertBufferText(t, e, "")
+	if quit, err := e.runCommand("q"); !quit || err != nil {
+		t.Fatalf(":q with untouched buffer = quit %v, error %v; want clean exit", quit, err)
+	}
+	e.view.StartInsert()
+	const text = "package main\n"
+	if err := e.view.InsertText(text); err != nil {
+		t.Fatal(err)
+	}
+	e.view.EndInsert()
+	if quit, err := e.runCommand("q"); quit || err == nil || !strings.Contains(err.Error(), "new file.go") {
+		t.Fatalf(":q with edits = quit %v, error %v; want unsaved buffer error", quit, err)
+	}
+	if quit, err := e.runCommand("wq"); !quit || err != nil {
+		t.Fatalf(":wq = quit %v, error %v; want to save and exit", quit, err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || string(data) != text {
+		t.Fatalf("new file = %q, error %v; want %q", data, err, text)
 	}
 }
 
