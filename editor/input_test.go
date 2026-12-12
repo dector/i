@@ -1,4 +1,4 @@
-package main
+package editor
 
 import (
 	"fmt"
@@ -215,7 +215,7 @@ func TestSwitchBufferByAmbiguousName(t *testing.T) {
 	if e.view.Active() != original {
 		t.Fatal("an ambiguous name switched buffers")
 	}
-	e.draw()
+	e.Draw()
 	if got := screenText(screen, 4, width); !strings.Contains(got, "ambiguous buffer name") {
 		t.Fatalf("status = %q; want an ambiguity message", strings.TrimSpace(got))
 	}
@@ -232,7 +232,7 @@ func TestSwitchBufferByAmbiguousName(t *testing.T) {
 	}
 }
 
-func assertBufferText(t *testing.T, e *editor, want string) {
+func assertBufferText(t *testing.T, e *Editor, want string) {
 	t.Helper()
 	id := e.view.Active()
 	info, err := e.session.BufferInfo(id)

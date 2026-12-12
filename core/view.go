@@ -39,6 +39,9 @@ func (v *View) Select(id BufferID) error {
 	return nil
 }
 
+// Session returns the session whose buffers this view displays.
+func (v *View) Session() *Session { return v.session }
+
 func (v *View) Active() BufferID { return v.active }
 func (v *View) Cursor() Position { return v.cursors[v.active] }
 func (v *View) Mode() Mode       { return v.mode }

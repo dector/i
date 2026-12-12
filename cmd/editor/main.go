@@ -4,9 +4,8 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/gdamore/tcell/v2"
-
 	"i/core"
+	"i/editor"
 )
 
 func main() {
@@ -36,31 +35,5 @@ func run(paths []string) error {
 	if err := view.Select(first); err != nil {
 		return err
 	}
-	screen, err := tcell.NewScreen()
-	if err != nil {
-		return err
-	}
-	if err := screen.Init(); err != nil {
-		return err
-	}
-	defer screen.Fini()
-	screen.EnablePaste()
-	tui := editor{screen: screen, session: &session, view: view}
-	for {
-		if !tui.pasting {
-			tui.draw()
-		}
-		switch event := screen.PollEvent().(type) {
-		case *tcell.EventResize:
-			screen.Sync()
-		case *tcell.EventPaste:
-			tui.pasteEvent(event)
-		case *tcell.EventKey:
-			if tui.key(event) {
-				return nil
-			}
-		case nil:
-			return nil
-		}
-	}
+	return editor.Run(view)
 }

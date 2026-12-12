@@ -1,0 +1,79 @@
+// Package editor provides the full-screen terminal editor.
+package editor
+
+import (
+	"strings"
+
+	"github.com/gdamore/tcell/v2"
+
+	"i/core"
+	"i/internal/vim"
+)
+
+// Editor handles input and draws a single view. Drive it from one event loop.
+type Editor struct {
+	screen  tcell.Screen
+	session *core.Session
+	view    *core.View
+	parser  vim.Parser
+
+	top, left    int
+	prompt       rune
+	promptCount  int
+	command      string
+	message      string
+	listing      []core.BufferStatus
+	pasting      bool
+	paste        strings.Builder
+	indentSpaces bool
+}
+
+// New attaches the editor to an initialized screen and a view with an active
+// buffer. The caller owns the screen and handles polling, resize, and flushing.
+// Enable paste on the screen to forward bracketed paste events.
+func New(screen tcell.Screen, view *core.View) *Editor {
+	return &Editor{screen: screen, session: view.Session(), view: view}
+}
+
+// HandleEvent processes a key or paste event. A true result requests that the
+// caller leave the editor; it does not close the screen or remove buffers.
+// Other events, including resize, are left to the caller.
+func (e *Editor) HandleEvent(event tcell.Event) (quit bool) {
+	switch event := event.(type) {
+	case *tcell.EventKey:
+		return e.key(event)
+	case *tcell.EventPaste:
+		e.pasteEvent(event)
+	}
+	return false
+}
+
+// Run takes over the terminal until the editor requests exit or the screen
+// stops delivering events, then restores it. The view must have an active
+// buffer. The caller must release the terminal before calling Run.
+func Run(view *core.View) error {
+	screen, err := tcell.NewScreen()
+	if err != nil {
+		return err
+	}
+	if err := screen.Init(); err != nil {
+		return err
+	}
+	defer screen.Fini()
+	screen.EnablePaste()
+
+	e := New(screen, view)
+	for {
+		if !e.pasting {
+			e.Draw()
+			screen.Show()
+		}
+		event := screen.PollEvent()
+		if event == nil || e.HandleEvent(event) {
+			return nil
+		}
+		if _, ok := event.(*tcell.EventResize); ok {
+			screen.Sync()
+		}
+	}
+}

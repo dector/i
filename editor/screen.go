@@ -1,17 +1,15 @@
-package main
+package editor
 
 import (
 	"fmt"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"unicode"
 
 	"github.com/gdamore/tcell/v2"
 	"github.com/mattn/go-runewidth"
 
 	"i/core"
-	"i/internal/vim"
 )
 
 var (
@@ -22,27 +20,14 @@ var (
 	selectionColor     = tcell.NewHexColor(0x53433c)
 )
 
-type editor struct {
-	screen  tcell.Screen
-	session *core.Session
-	view    *core.View
-	parser  vim.Parser
-
-	top, left    int
-	prompt       rune
-	promptCount  int
-	command      string
-	message      string
-	listing      []core.BufferStatus
-	pasting      bool
-	paste        strings.Builder
-	indentSpaces bool
-}
-
-func (e *editor) draw() {
+// Draw paints the entire screen and updates the cursor without flushing.
+// The caller decides when to call Screen.Show or Screen.Sync.
+func (e *Editor) Draw() {
+	if e.pasting {
+		return
+	}
 	e.screen.Fill(' ', textStyle)
 	e.screen.HideCursor()
-	defer e.screen.Show()
 	width, height := e.screen.Size()
 	if width < 1 || height < 1 {
 		return
@@ -121,7 +106,7 @@ func modeBadge(mode core.Mode) (string, tcell.Style) {
 }
 
 // drawBuffer returns the cursor's text column and its screen x (-1 if hidden).
-func (e *editor) drawBuffer(id core.BufferID, cursor core.Position, width, rows int) (int, int, error) {
+func (e *Editor) drawBuffer(id core.BufferID, cursor core.Position, width, rows int) (int, int, error) {
 	if rows < 1 {
 		return 0, -1, nil
 	}
@@ -164,7 +149,7 @@ func (e *editor) drawBuffer(id core.BufferID, cursor core.Position, width, rows 
 	return col, cursorX, nil
 }
 
-func (e *editor) drawStatus(text string, left, width, height int) {
+func (e *Editor) drawStatus(text string, left, width, height int) {
 	for x := 0; x < width; x++ {
 		e.screen.SetContent(x, height-1, ' ', nil, statusStyle)
 	}
@@ -185,11 +170,11 @@ func selectedBytes(s core.Selection, visual bool, line, length int) (int, int) {
 	return start, end
 }
 
-func (e *editor) drawText(y int, text string, left, width int, style tcell.Style) {
+func (e *Editor) drawText(y int, text string, left, width int, style tcell.Style) {
 	e.drawLine(0, y, text, left, width, style, 0, 0)
 }
 
-func (e *editor) drawLine(origin, y int, text string, left, width int, style tcell.Style, start, end int) {
+func (e *Editor) drawLine(origin, y int, text string, left, width int, style tcell.Style, start, end int) {
 	col := 0
 	highlight := style.Background(selectionColor)
 	for i, r := range text {

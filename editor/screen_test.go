@@ -1,4 +1,4 @@
-package main
+package editor
 
 import (
 	"strings"
@@ -11,7 +11,7 @@ import (
 
 func TestLineNumberGutter(t *testing.T) {
 	e, screen := editorWithScreen(t, strings.Repeat("text\n", 10), 32, 5)
-	e.draw()
+	e.Draw()
 	if got := screenText(screen, 0, 7); got != " 1 text" {
 		t.Fatalf("first row = %q; want right-aligned line 1", got)
 	}
@@ -20,7 +20,7 @@ func TestLineNumberGutter(t *testing.T) {
 	for _, r := range "10G" {
 		e.key(tcell.NewEventKey(tcell.KeyRune, r, tcell.ModNone))
 	}
-	e.draw()
+	e.Draw()
 	if got := screenText(screen, 0, 7); got != " 7 text" {
 		t.Fatalf("first row after scrolling = %q; want line 7", got)
 	}
@@ -36,13 +36,13 @@ func TestLineNumberGutter(t *testing.T) {
 	if err := e.view.MoveMotion(core.ToDown, 1); err != nil {
 		t.Fatal(err)
 	}
-	e.draw()
+	e.Draw()
 	if got := screenText(screen, 3, 3); got != "   " {
 		t.Fatalf("gutter after final newline = %q; want blank", got)
 	}
 
 	e.key(tcell.NewEventKey(tcell.KeyRune, ':', tcell.ModNone))
-	e.draw()
+	e.Draw()
 	if got := screenText(screen, 4, 1); got != ":" {
 		t.Fatalf("prompt = %q; want colon at screen column 0", got)
 	}
@@ -51,7 +51,7 @@ func TestLineNumberGutter(t *testing.T) {
 
 func TestScreenPalette(t *testing.T) {
 	e, screen := editorWithScreen(t, "one\ntwo", 32, 5)
-	e.draw()
+	e.Draw()
 	assertStyle := func(x, y int, want tcell.Style) {
 		t.Helper()
 		if _, _, got, _ := screen.GetContent(x, y); got != want {
@@ -65,7 +65,7 @@ func TestScreenPalette(t *testing.T) {
 	assertStyle(31, 4, statusStyle)
 
 	e.key(tcell.NewEventKey(tcell.KeyRune, ':', tcell.ModNone))
-	e.draw()
+	e.Draw()
 	assertStyle(0, 4, statusStyle)
 	assertStyle(31, 4, statusStyle)
 }
@@ -86,7 +86,7 @@ func TestStatusModeBadge(t *testing.T) {
 			if tt.key != 0 {
 				e.key(tcell.NewEventKey(tcell.KeyRune, tt.key, tcell.ModNone))
 			}
-			e.draw()
+			e.Draw()
 			if got := screenText(screen, 1, len(tt.badge)+2); got != tt.badge+" [" {
 				t.Fatalf("status prefix = %q; want %q", got, tt.badge+" [")
 			}
@@ -110,7 +110,7 @@ func TestGutterStaysFixedDuringHorizontalScroll(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.view.ToggleVisual(false)
-	e.draw()
+	e.Draw()
 	if got := screenText(screen, 0, 2); got != "1 " {
 		t.Fatalf("gutter after horizontal scroll = %q; want line 1", got)
 	}
@@ -124,14 +124,14 @@ func TestGutterStaysFixedDuringHorizontalScroll(t *testing.T) {
 	}
 
 	screen.SetSize(2, 2)
-	e.draw()
+	e.Draw()
 	if got := screenText(screen, 0, 2); got != "cd" {
 		t.Fatalf("narrow row = %q; want text without gutter", got)
 	}
 	assertScreenCursor(t, screen, 1, 0)
 }
 
-func editorWithScreen(t *testing.T, text string, width, height int) (*editor, tcell.SimulationScreen) {
+func editorWithScreen(t *testing.T, text string, width, height int) (*Editor, tcell.SimulationScreen) {
 	t.Helper()
 	screen := tcell.NewSimulationScreen("UTF-8")
 	if err := screen.Init(); err != nil {
@@ -149,7 +149,7 @@ func editorWithScreen(t *testing.T, text string, width, height int) (*editor, tc
 	if err := view.Select(id); err != nil {
 		t.Fatal(err)
 	}
-	return &editor{screen: screen, session: session, view: view}, screen
+	return New(screen, view), screen
 }
 
 func screenText(screen tcell.Screen, y, width int) string {

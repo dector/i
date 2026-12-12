@@ -1,4 +1,4 @@
-package main
+package editor
 
 import (
 	"fmt"
@@ -14,7 +14,7 @@ import (
 	"i/internal/vim"
 )
 
-func (e *editor) key(event *tcell.EventKey) bool {
+func (e *Editor) key(event *tcell.EventKey) bool {
 	if e.pasting {
 		if e.view.Mode() == core.Insert {
 			e.pasteKey(event)
@@ -92,7 +92,7 @@ func (e *editor) key(event *tcell.EventKey) bool {
 	return false
 }
 
-func (e *editor) pasteEvent(event *tcell.EventPaste) {
+func (e *Editor) pasteEvent(event *tcell.EventPaste) {
 	if event.Start() {
 		e.pasting = true
 		return
@@ -114,7 +114,7 @@ func (e *editor) pasteEvent(event *tcell.EventPaste) {
 	}
 }
 
-func (e *editor) pasteKey(event *tcell.EventKey) {
+func (e *Editor) pasteKey(event *tcell.EventKey) {
 	switch event.Key() {
 	case tcell.KeyRune:
 		if !unicode.IsControl(event.Rune()) && event.Modifiers()&(tcell.ModAlt|tcell.ModCtrl) == 0 {
@@ -164,7 +164,7 @@ func translateKey(event *tcell.EventKey) (vim.Key, bool) {
 	}
 }
 
-func (e *editor) promptKey(event *tcell.EventKey) bool {
+func (e *Editor) promptKey(event *tcell.EventKey) bool {
 	key, ok := translateKey(event)
 	if !ok {
 		return false
@@ -199,7 +199,7 @@ func (e *editor) promptKey(event *tcell.EventKey) bool {
 	return false
 }
 
-func (e *editor) scroll(action vim.Action, count int) error {
+func (e *Editor) scroll(action vim.Action, count int) error {
 	_, height := e.screen.Size()
 	rows := max(1, height-1)
 	step := max(1, rows-2) // Keep two lines of context on a full page.
@@ -222,7 +222,7 @@ func (e *editor) scroll(action vim.Action, count int) error {
 	return nil
 }
 
-func (e *editor) runCommand(command string) (bool, error) {
+func (e *Editor) runCommand(command string) (bool, error) {
 	name, arg, _ := strings.Cut(strings.TrimSpace(command), " ")
 	arg = strings.TrimSpace(arg)
 	switch name {
@@ -294,7 +294,7 @@ func (e *editor) runCommand(command string) (bool, error) {
 	return true, nil
 }
 
-func (e *editor) resolveBuffer(arg string) (core.BufferID, error) {
+func (e *Editor) resolveBuffer(arg string) (core.BufferID, error) {
 	if arg == "" {
 		return 0, fmt.Errorf("usage: :b <number|name>")
 	}
