@@ -20,14 +20,15 @@ type editor struct {
 	view    *core.View
 	parser  vim.Parser
 
-	top, left   int
-	prompt      rune
-	promptCount int
-	command     string
-	message     string
-	listing     []core.BufferStatus
-	pasting     bool
-	paste       strings.Builder
+	top, left    int
+	prompt       rune
+	promptCount  int
+	command      string
+	message      string
+	listing      []core.BufferStatus
+	pasting      bool
+	paste        strings.Builder
+	indentSpaces bool
 }
 
 func (e *editor) draw() {

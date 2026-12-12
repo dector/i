@@ -61,6 +61,8 @@ func (e *editor) key(event *tcell.EventKey) bool {
 		err = e.view.ReplaceRunes(input.Rune, input.Count)
 	case vim.OpenAbove, vim.OpenBelow:
 		err = e.view.OpenLine(input.Action == vim.OpenAbove)
+	case vim.Indent, vim.Outdent:
+		err = e.view.ShiftIndent(input.Action == vim.Outdent, e.indentSpaces, input.Count)
 	case vim.ToggleVisual, vim.ToggleVisualLine:
 		e.view.ToggleVisual(input.Action == vim.ToggleVisualLine)
 	case vim.PasteBefore, vim.PasteAfter:
@@ -244,6 +246,17 @@ func (e *editor) runCommand(command string) (bool, error) {
 			return false, err
 		}
 		e.top, e.left = 0, 0
+		return false, nil
+	case "set":
+		switch arg {
+		case "indent=tab":
+			e.indentSpaces = false
+		case "indent=4":
+			e.indentSpaces = true
+		default:
+			return false, fmt.Errorf("usage: :set indent=tab or :set indent=4")
+		}
+		e.message = arg
 		return false, nil
 	case "ls", "w", "wq", "q", "q!":
 		if arg != "" {

@@ -42,6 +42,8 @@ const (
 	ReplaceRune
 	OpenAbove
 	OpenBelow
+	Indent
+	Outdent
 	ToggleVisual
 	ToggleVisualLine
 	PasteAfter
@@ -109,6 +111,13 @@ func (p *Parser) Feed(mode core.Mode, key Key, char rune) Input {
 		}
 		return Input{}
 	}
+	if pending == '<' || pending == '>' {
+		*p = Parser{}
+		if key == Rune && char == pending {
+			return indentInput(char, count)
+		}
+		return Input{}
+	}
 	if p.pendingG {
 		*p = Parser{}
 		if key == Rune && char == 'g' {
@@ -144,6 +153,18 @@ func (p *Parser) Feed(mode core.Mode, key Key, char rune) Input {
 			p.count = math.MaxInt
 		} else {
 			p.count = p.count*10 + digit
+		}
+		return Input{}
+	}
+	if key == Rune && (char == '<' || char == '>') {
+		switch mode {
+		case core.Normal:
+			p.pending = char
+		case core.VisualLine:
+			p.count = 0
+			return indentInput(char, 1)
+		default:
+			p.count = 0
 		}
 		return Input{}
 	}
@@ -216,6 +237,13 @@ func (p *Parser) Feed(mode core.Mode, key Key, char rune) Input {
 		}
 	}
 	return Input{}
+}
+
+func indentInput(char rune, count int) Input {
+	if char == '<' {
+		return Input{Action: Outdent, Count: count}
+	}
+	return Input{Action: Indent, Count: count}
 }
 
 func motionInput(pending rune, motion core.Motion, count int) Input {
