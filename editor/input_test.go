@@ -150,6 +150,68 @@ func TestDeleteKeyOnEmptyLine(t *testing.T) {
 	}
 }
 
+func TestCtrlSSavesAndReportsExternalChanges(t *testing.T) {
+	const width = 100
+	e, screen := editorWithScreen(t, "", width, 4)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "README.md")
+	for name, text := range map[string]string{"README.md": "initial", "README-1.md": "older copy"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if quit, err := e.runCommand("e " + path); quit || err != nil {
+		t.Fatalf(":e = quit %v, error %v; want to open README.md", quit, err)
+	}
+	for _, r := range "A!" {
+		e.HandleEvent(tcell.NewEventKey(tcell.KeyRune, r, tcell.ModNone))
+	}
+
+	t.Setenv("TERM", "xterm-256color")
+	events := make(chan tcell.Event, 32)
+	tcell.NewInputProcessor(events).ScanUTF8([]byte("\x13"))
+	if len(events) != 1 {
+		t.Fatalf("decoder produced %d events; want one Ctrl+S event", len(events))
+	}
+	ctrlS := <-events
+	if quit := e.HandleEvent(ctrlS); quit || e.message != "Saved" || e.view.Mode() != core.Insert {
+		t.Fatalf("Ctrl+S = quit %v, message %q, mode %v; want save in Insert mode", quit, e.message, e.view.Mode())
+	}
+	checkFile := func(name, want string) {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil || string(data) != want {
+			t.Fatalf("%s = %q, error %v; want %q", name, data, err, want)
+		}
+	}
+	checkFile("README.md", "initial!")
+
+	e.HandleEvent(tcell.NewEventKey(tcell.KeyRune, '?', tcell.ModNone))
+	e.HandleEvent(tcell.NewEventKey(tcell.KeyEsc, 0, tcell.ModNone))
+	if err := os.WriteFile(path, []byte("external"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if e.HandleEvent(ctrlS) {
+		t.Fatal("Ctrl+S requested quit after a conflict")
+	}
+	e.Draw()
+	if status := screenText(screen, 3, width); !strings.Contains(status, "file changed on disk; not saved; use :w+") {
+		t.Fatalf("status = %q; want a conflict message suggesting :w+", status)
+	}
+	checkFile("README.md", "external")
+
+	for _, r := range ":w+" {
+		e.HandleEvent(tcell.NewEventKey(tcell.KeyRune, r, tcell.ModNone))
+	}
+	if quit := e.HandleEvent(tcell.NewEventKey(tcell.KeyEnter, 0, tcell.ModNone)); quit || e.message != "Saved copy: README-2.md" {
+		t.Fatalf(":w+ = quit %v, message %q; want copy confirmation", quit, e.message)
+	}
+	checkFile("README.md", "external")
+	checkFile("README-1.md", "older copy")
+	checkFile("README-2.md", "initial!?")
+	assertBufferText(t, e, "initial!?")
+}
+
 func TestEditNewFile(t *testing.T) {
 	e, _ := editorWithScreen(t, "original", 20, 4)
 	path := filepath.Join(t.TempDir(), "new file.go")

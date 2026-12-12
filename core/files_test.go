@@ -71,6 +71,63 @@ func TestSaveRefusesExternalChanges(t *testing.T) {
 	}
 }
 
+func TestSaveFileCopyUsesHighestNumberAndLeavesBufferUnchanged(t *testing.T) {
+	session, id, path := openTestFile(t, "initial\r\n")
+	dir := filepath.Dir(path)
+	for _, name := range []string{"sample-1.go", "sample-3.go", "sample-99.txt", "other-99.go"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("other file"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Even a directory occupies a numbered name.
+	if err := os.Mkdir(filepath.Join(dir, "sample-5.go"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	at := core.Position{}
+	revision, err := session.Replace(id, 1, at, at, "local\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := session.Buffers()[0]
+	for _, name := range []string{"sample-6.go", "sample-7.go"} {
+		want := filepath.Join(dir, name)
+		got, err := session.SaveFileCopy(id)
+		if err != nil || got != want {
+			t.Fatalf("SaveFileCopy = %q, %v; want %q", got, err, want)
+		}
+		assertFileText(t, got, "local\r\ninitial\r\n")
+	}
+	assertFileText(t, path, "initial\r\n")
+	assertFileText(t, filepath.Join(dir, "sample-3.go"), "other file")
+	if got := session.Buffers()[0]; got != before {
+		t.Fatalf("buffer status = %+v; want %+v", got, before)
+	}
+	if got := assertSessionText(t, session, id, "local\ninitial\n"); got != revision {
+		t.Fatalf("revision = %d; want %d", got, revision)
+	}
+}
+
+func TestSaveFileCopyWithoutExtension(t *testing.T) {
+	for _, name := range []string{"README", ".env"} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), name)
+			session := new(core.Session)
+			id, err := session.OpenFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := session.SaveFileCopy(id)
+			if want := path + "-1"; err != nil || got != want {
+				t.Fatalf("SaveFileCopy = %q, %v; want %q", got, err, want)
+			}
+			assertFileText(t, got, "")
+			if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("Lstat of original = %v; want ErrNotExist", err)
+			}
+		})
+	}
+}
+
 func TestSaveNewFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "new.go")
 	session := new(core.Session)

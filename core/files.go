@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -135,11 +137,10 @@ func (s *Session) SaveFile(id BufferID) error {
 		_, err := f.checkDisk()
 		return err
 	}
-	lines, err := b.text.ReadLines(0, b.text.LineCount())
+	text, err := b.fileText()
 	if err != nil {
 		return err
 	}
-	text := strings.Join(lines, f.eol)
 	if err := f.write(text); err != nil {
 		return fmt.Errorf("%s: %w", f.path, err)
 	}
@@ -147,6 +148,74 @@ func (s *Session) SaveFile(id BufferID) error {
 	f.saved = b.state
 	f.missing = false
 	return nil
+}
+
+// SaveFileCopy writes the buffer to a numbered sibling without overwriting
+// any existing file. It returns the new path and leaves the buffer unchanged.
+func (s *Session) SaveFileCopy(id BufferID) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b := s.buffers[id]
+	if b == nil {
+		return "", ErrUnknownBuffer
+	}
+	if b.file == nil {
+		return "", ErrNoFile
+	}
+
+	dir, base := filepath.Dir(b.file.path), filepath.Base(b.file.path)
+	ext := filepath.Ext(base)
+	if ext == base { // Treat a leading dot alone as part of the name, e.g. .env.
+		ext = ""
+	}
+	prefix := strings.TrimSuffix(base, ext) + "-"
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return "", err
+	}
+	var highest uint64
+	for _, entry := range entries {
+		number, ok := strings.CutPrefix(entry.Name(), prefix)
+		if !ok {
+			continue
+		}
+		number, ok = strings.CutSuffix(number, ext)
+		if !ok {
+			continue
+		}
+		if n, err := strconv.ParseUint(number, 10, 64); err == nil {
+			highest = max(highest, n)
+		}
+	}
+
+	text, err := b.fileText()
+	if err != nil {
+		return "", err
+	}
+	for highest < math.MaxUint64 {
+		highest++
+		path := filepath.Join(dir, prefix+strconv.FormatUint(highest, 10)+ext)
+		if s.openBufferID(path) != 0 {
+			continue
+		}
+		target := bufferFile{path: path, missing: true}
+		if err := target.write(text); err != nil {
+			if errors.Is(err, ErrFileChanged) {
+				continue // An entry appeared after the directory scan.
+			}
+			return "", fmt.Errorf("%s: %w", path, err)
+		}
+		return path, nil
+	}
+	return "", fmt.Errorf("%s: no available numbered filename", b.file.path)
+}
+
+func (b *sessionBuffer) fileText() (string, error) {
+	lines, err := b.text.ReadLines(0, b.text.LineCount())
+	if err != nil {
+		return "", err
+	}
+	return strings.Join(lines, b.file.eol), nil
 }
 
 func (f *bufferFile) write(text string) error {

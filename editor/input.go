@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strconv"
@@ -28,6 +29,12 @@ func (e *Editor) key(event *tcell.EventKey) bool {
 	}
 	if e.prompt != 0 {
 		return e.promptKey(event)
+	}
+	if event.Key() == tcell.KeyCtrlS {
+		if err := e.save(); err != nil {
+			e.message = err.Error()
+		}
+		return false
 	}
 
 	key, ok := translateKey(event)
@@ -258,7 +265,7 @@ func (e *Editor) runCommand(command string) (bool, error) {
 		}
 		e.message = arg
 		return false, nil
-	case "ls", "w", "wq", "q", "q!":
+	case "ls", "w", "w+", "wq", "q", "q!":
 		if arg != "" {
 			return false, fmt.Errorf(":%s takes no arguments", name)
 		}
@@ -273,14 +280,18 @@ func (e *Editor) runCommand(command string) (bool, error) {
 	if name == "q!" {
 		return true, nil
 	}
-	if name == "w" || name == "wq" {
-		if err := e.session.SaveFile(e.view.Active()); err != nil {
+	if name == "w+" {
+		path, err := e.session.SaveFileCopy(e.view.Active())
+		if err != nil {
 			return false, err
 		}
-		e.message = "Saved"
-	}
-	if name == "w" {
+		e.message = "Saved copy: " + filepath.Base(path)
 		return false, nil
+	}
+	if name == "w" || name == "wq" {
+		if err := e.save(); err != nil || name == "w" {
+			return false, err
+		}
 	}
 	var dirty []string
 	for _, b := range e.session.Buffers() {
@@ -292,6 +303,17 @@ func (e *Editor) runCommand(command string) (bool, error) {
 		return false, fmt.Errorf("unsaved buffers: %s", strings.Join(dirty, ", "))
 	}
 	return true, nil
+}
+
+func (e *Editor) save() error {
+	err := e.session.SaveFile(e.view.Active())
+	if errors.Is(err, core.ErrFileChanged) {
+		return fmt.Errorf("%w; use :w+ to save a copy", core.ErrFileChanged)
+	}
+	if err == nil {
+		e.message = "Saved"
+	}
+	return err
 }
 
 func (e *Editor) resolveBuffer(arg string) (core.BufferID, error) {
