@@ -49,6 +49,27 @@ func TestLineNumberGutter(t *testing.T) {
 	assertScreenCursor(t, screen, 1, 4)
 }
 
+func TestScreenPalette(t *testing.T) {
+	e, screen := editorWithScreen(t, "one\ntwo", 32, 5)
+	e.draw()
+	assertStyle := func(x, y int, want tcell.Style) {
+		t.Helper()
+		if _, _, got, _ := screen.GetContent(x, y); got != want {
+			t.Errorf("cell (%d, %d) style = %v; want %v", x, y, got, want)
+		}
+	}
+	assertStyle(0, 0, currentGutterStyle)
+	assertStyle(0, 1, gutterStyle)
+	assertStyle(2, 0, textStyle)
+	assertStyle(31, 3, textStyle)
+	assertStyle(31, 4, statusStyle)
+
+	e.key(tcell.NewEventKey(tcell.KeyRune, ':', tcell.ModNone))
+	e.draw()
+	assertStyle(0, 4, statusStyle)
+	assertStyle(31, 4, statusStyle)
+}
+
 func TestGutterStaysFixedDuringHorizontalScroll(t *testing.T) {
 	e, screen := editorWithScreen(t, "a\t界bcdef", 8, 2)
 	if err := e.view.MoveMotion(core.ToRight, 5); err != nil {
@@ -64,9 +85,8 @@ func TestGutterStaysFixedDuringHorizontalScroll(t *testing.T) {
 	}
 	assertScreenCursor(t, screen, 7, 0)
 	r, _, style, _ := screen.GetContent(7, 0)
-	_, _, attrs := style.Decompose()
-	if r != 'd' || attrs&tcell.AttrReverse == 0 {
-		t.Fatalf("cell at cursor = %q (attrs %v); want selected d", r, attrs)
+	if r != 'd' || style != textStyle.Background(selectionColor) {
+		t.Fatalf("cell at cursor = %q (style %v); want selected d", r, style)
 	}
 
 	screen.SetSize(2, 2)

@@ -14,6 +14,14 @@ import (
 	"i/internal/vim"
 )
 
+var (
+	textStyle          = tcell.StyleDefault.Foreground(tcell.NewHexColor(0xe4dbd3)).Background(tcell.NewHexColor(0x252221))
+	gutterStyle        = textStyle.Foreground(tcell.NewHexColor(0xa0958e))
+	currentGutterStyle = textStyle.Foreground(tcell.NewHexColor(0xc9b8a9))
+	statusStyle        = textStyle.Background(tcell.NewHexColor(0x201d1c))
+	selectionColor     = tcell.NewHexColor(0x53433c)
+)
+
 type editor struct {
 	screen  tcell.Screen
 	session *core.Session
@@ -32,7 +40,7 @@ type editor struct {
 }
 
 func (e *editor) draw() {
-	e.screen.Clear()
+	e.screen.Fill(' ', textStyle)
 	e.screen.HideCursor()
 	defer e.screen.Show()
 	width, height := e.screen.Size()
@@ -49,13 +57,13 @@ func (e *editor) draw() {
 			if b.ID == e.view.Active() {
 				active = ">"
 			}
-			e.drawText(y, fmt.Sprintf("%s %d %s%s", active, b.ID, b.Path, dirtyMark(b)), 0, width, tcell.StyleDefault)
+			e.drawText(y, fmt.Sprintf("%s %d %s%s", active, b.ID, b.Path, dirtyMark(b)), 0, width, textStyle)
 		}
 		status := e.message
 		if status == "" {
 			status = "Buffers — press any key to return"
 		}
-		e.drawStatus(status, width, height)
+		e.drawStatus(status, 0, width, height)
 		return
 	}
 
@@ -68,7 +76,7 @@ func (e *editor) draw() {
 		t := string(e.prompt) + e.command
 		col := screenColumn(t)
 		left := max(0, col-width+1)
-		e.drawText(height-1, t, left, width, tcell.StyleDefault.Reverse(true))
+		e.drawStatus(t, left, width, height)
 		e.screen.ShowCursor(col-left, height-1)
 		return
 	}
@@ -91,7 +99,7 @@ func (e *editor) draw() {
 			}
 		}
 	}
-	e.drawStatus(status, width, height)
+	e.drawStatus(status, 0, width, height)
 	if cursorX >= 0 {
 		e.screen.ShowCursor(cursorX, cursor.Line-e.top)
 	}
@@ -129,20 +137,23 @@ func (e *editor) drawBuffer(id core.BufferID, cursor core.Position, width, rows 
 		lineNumber := e.top + y
 		if gutter > 0 && lineNumber < info.FileLineCount {
 			label := fmt.Sprintf("%*d", gutter-1, lineNumber+1)
-			e.drawText(y, label, 0, gutter-1, tcell.StyleDefault.Dim(true))
+			style := gutterStyle
+			if lineNumber == cursor.Line {
+				style = currentGutterStyle
+			}
+			e.drawText(y, label, 0, gutter-1, style)
 		}
 		start, end := selectedBytes(selection, visual, lineNumber, len(line))
-		e.drawLine(gutter, y, line, e.left, textWidth, tcell.StyleDefault, start, end)
+		e.drawLine(gutter, y, line, e.left, textWidth, textStyle, start, end)
 	}
 	return col, cursorX, nil
 }
 
-func (e *editor) drawStatus(text string, width, height int) {
-	style := tcell.StyleDefault.Reverse(true)
+func (e *editor) drawStatus(text string, left, width, height int) {
 	for x := 0; x < width; x++ {
-		e.screen.SetContent(x, height-1, ' ', nil, style)
+		e.screen.SetContent(x, height-1, ' ', nil, statusStyle)
 	}
-	e.drawText(height-1, text, 0, width, style)
+	e.drawText(height-1, text, left, width, statusStyle)
 }
 
 func selectedBytes(s core.Selection, visual bool, line, length int) (int, int) {
@@ -165,7 +176,7 @@ func (e *editor) drawText(y int, text string, left, width int, style tcell.Style
 
 func (e *editor) drawLine(origin, y int, text string, left, width int, style tcell.Style, start, end int) {
 	col := 0
-	highlight := style.Reverse(true)
+	highlight := style.Background(selectionColor)
 	for i, r := range text {
 		glyph, size := glyphAt(r, col)
 		x := col - left
