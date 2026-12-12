@@ -255,13 +255,21 @@ func (e *Editor) runCommand(command string) (bool, error) {
 		e.top, e.left = 0, 0
 		return false, nil
 	case "set":
+		arg = strings.Join(strings.Fields(arg), " ")
 		switch arg {
 		case "indent=tab":
 			e.indentSpaces = false
 		case "indent=4":
 			e.indentSpaces = true
+		case "syntax off":
+			e.syntaxOff = true
+			e.syntax = syntaxCache{}
+		case "syntax-engine chroma":
+			e.syntaxOff = false
+		case "syntax-engine tree-sitter":
+			return false, fmt.Errorf("syntax engine tree-sitter is not supported yet")
 		default:
-			return false, fmt.Errorf("usage: :set indent=tab or :set indent=4")
+			return false, fmt.Errorf("usage: :set indent=tab|indent=4, :set syntax off, or :set syntax-engine chroma")
 		}
 		e.message = arg
 		return false, nil

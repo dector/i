@@ -61,16 +61,16 @@ func (e *Editor) Draw() {
 	}
 
 	id, cursor := e.view.Active(), e.view.Cursor()
-	col, cursorX, err := e.drawBuffer(id, cursor, width, height-1)
-	if err != nil {
-		e.message = err.Error()
-	}
 	var active core.BufferStatus
 	for _, b := range e.session.Buffers() {
 		if b.ID == id {
 			active = b
 			break
 		}
+	}
+	col, cursorX, err := e.drawBuffer(id, active.Path, cursor, width, height-1)
+	if err != nil {
+		e.message = err.Error()
 	}
 	statusWidth := width
 	mark := -1
@@ -118,7 +118,7 @@ func (e *Editor) Draw() {
 		hint := pending + " …"
 		hintWidth := screenColumn(hint)
 		if x := statusWidth - hintWidth; x > screenColumn(status) {
-			e.drawLine(x, height-1, hint, 0, hintWidth, statusStyle, 0, 0)
+			e.drawLine(x, height-1, hint, 0, hintWidth, statusStyle, 0, 0, nil)
 		}
 	}
 	if cursorX >= 0 {
@@ -140,7 +140,7 @@ func modeBadge(mode core.Mode) (string, tcell.Style) {
 }
 
 // drawBuffer returns the cursor's text column and its screen x (-1 if hidden).
-func (e *Editor) drawBuffer(id core.BufferID, cursor core.Position, width, rows int) (int, int, error) {
+func (e *Editor) drawBuffer(id core.BufferID, path string, cursor core.Position, width, rows int) (int, int, error) {
 	if rows < 1 {
 		return 0, -1, nil
 	}
@@ -150,10 +150,11 @@ func (e *Editor) drawBuffer(id core.BufferID, cursor core.Position, width, rows 
 	}
 	e.top = min(e.top, cursor.Line)
 	e.top = max(e.top, cursor.Line-rows+1)
-	lines, _, err := e.session.ReadLines(id, e.top, min(e.top+rows, info.LineCount))
+	lines, rev, err := e.session.ReadLines(id, e.top, min(e.top+rows, info.LineCount))
 	if err != nil {
 		return 0, -1, err
 	}
+	syntax := e.syntaxLines(id, path, info.LineCount, rev)
 
 	gutter := len(strconv.Itoa(info.FileLineCount)) + 1 // digits and a space
 	if gutter >= width {
@@ -177,8 +178,12 @@ func (e *Editor) drawBuffer(id core.BufferID, cursor core.Position, width, rows 
 			}
 			e.drawText(y, label, 0, gutter-1, style)
 		}
+		var spans []syntaxSpan
+		if lineNumber < len(syntax) {
+			spans = syntax[lineNumber]
+		}
 		start, end := selectedBytes(selection, visual, lineNumber, len(line))
-		e.drawLine(gutter, y, line, e.left, textWidth, textStyle, start, end)
+		e.drawLine(gutter, y, line, e.left, textWidth, textStyle, start, end, spans)
 	}
 	return col, cursorX, nil
 }
@@ -205,10 +210,10 @@ func selectedBytes(s core.Selection, visual bool, line, length int) (int, int) {
 }
 
 func (e *Editor) drawText(y int, text string, left, width int, style tcell.Style) {
-	e.drawLine(0, y, text, left, width, style, 0, 0)
+	e.drawLine(0, y, text, left, width, style, 0, 0, nil)
 }
 
-func (e *Editor) drawLine(origin, y int, text string, left, width int, style tcell.Style, start, end int) {
+func (e *Editor) drawLine(origin, y int, text string, left, width int, style tcell.Style, start, end int, spans []syntaxSpan) {
 	col := 0
 	highlight := style.Background(selectionColor)
 	for i, r := range text {
@@ -224,8 +229,14 @@ func (e *Editor) drawLine(origin, y int, text string, left, width int, style tce
 			}
 		} else if size > 0 && x >= 0 && x+size <= width && r != '\t' {
 			glyphStyle := style
+			for len(spans) > 0 && spans[0].end <= i {
+				spans = spans[1:]
+			}
+			if len(spans) > 0 && spans[0].start <= i {
+				glyphStyle = glyphStyle.Foreground(spans[0].color)
+			}
 			if selected {
-				glyphStyle = highlight
+				glyphStyle = glyphStyle.Background(selectionColor)
 			}
 			e.screen.SetContent(origin+x, y, glyph, nil, glyphStyle)
 		}

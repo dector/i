@@ -26,6 +26,8 @@ type Editor struct {
 	pasting      bool
 	paste        strings.Builder
 	indentSpaces bool
+	syntaxOff    bool
+	syntax       syntaxCache
 }
 
 // New attaches the editor to an initialized screen and a view with an active
