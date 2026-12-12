@@ -178,6 +178,14 @@ func (p *Parser) Feed(mode core.Mode, key Key, char rune) Input {
 		return Input{}
 	}
 	p.count = 0
+	if key == Rune {
+		switch char {
+		case 'J':
+			return Input{Action: Move, Motion: core.ToDown, Count: count * 5}
+		case 'K':
+			return Input{Action: Move, Motion: core.ToUp, Count: count * 5}
+		}
+	}
 	if motion, ok := keyMotion(key, char); ok {
 		return Input{Action: Move, Motion: motion, Count: count}
 	}

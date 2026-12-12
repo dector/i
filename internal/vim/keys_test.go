@@ -12,6 +12,12 @@ func TestNewMotions(t *testing.T) {
 		mode core.Mode
 		want Input
 	}{
+		{"J", core.Normal, Input{Action: Move, Motion: core.ToDown, Count: 5}},
+		{"K", core.Normal, Input{Action: Move, Motion: core.ToUp, Count: 5}},
+		{"2J", core.Visual, Input{Action: Move, Motion: core.ToDown, Count: 10}},
+		{"K", core.VisualLine, Input{Action: Move, Motion: core.ToUp, Count: 5}},
+		{"J", core.Insert, Input{Action: InsertText, Text: "J"}},
+		{"K", core.Insert, Input{Action: InsertText, Text: "K"}},
 		{"gg", core.Normal, Input{Action: Move, Motion: core.ToLineNumber, Count: 1}},
 		{"42gg", core.Normal, Input{Action: Move, Motion: core.ToLineNumber, Count: 42}},
 		{"G", core.Normal, Input{Action: Move, Motion: core.ToLastLine, Count: 1}},

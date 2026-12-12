@@ -47,6 +47,27 @@ func TestAppendAndDeleteKeys(t *testing.T) {
 	}
 }
 
+func TestShiftJKJump(t *testing.T) {
+	e, _ := editorWithScreen(t, strings.Repeat("text\n", 7)+"last", 20, 4)
+	for _, tc := range []struct {
+		key  rune
+		mod  tcell.ModMask
+		line int
+	}{
+		{'j', tcell.ModNone, 1},
+		{'J', tcell.ModShift, 6},
+		{'J', tcell.ModNone, 7},
+		{'K', tcell.ModShift, 2},
+		{'K', tcell.ModNone, 0},
+		{'k', tcell.ModNone, 0},
+	} {
+		e.key(tcell.NewEventKey(tcell.KeyRune, tc.key, tc.mod))
+		if got := e.view.Cursor().Line; got != tc.line {
+			t.Errorf("key %q (mod %v): line = %d; want %d", tc.key, tc.mod, got, tc.line)
+		}
+	}
+}
+
 func TestEnterSequencesAutoIndent(t *testing.T) {
 	for _, tc := range []struct {
 		name, sequence string
