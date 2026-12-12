@@ -18,7 +18,7 @@ var (
 	textStyle          = tcell.StyleDefault.Foreground(tcell.NewHexColor(0xe4dbd3)).Background(tcell.NewHexColor(0x252221))
 	gutterStyle        = textStyle.Foreground(tcell.NewHexColor(0xa0958e))
 	currentGutterStyle = textStyle.Foreground(tcell.NewHexColor(0xc9b8a9))
-	statusStyle        = textStyle.Background(tcell.NewHexColor(0x201d1c))
+	statusStyle        = textStyle.Foreground(tcell.NewHexColor(0xdbcec4)).Background(tcell.NewHexColor(0x201d1c))
 	selectionColor     = tcell.NewHexColor(0x53433c)
 )
 
@@ -105,11 +105,11 @@ func modeBadge(mode core.Mode) (string, tcell.Style) {
 	case core.Insert:
 		return " INSERT ", statusStyle.Background(tcell.NewHexColor(0x44604b))
 	case core.Visual:
-		return " VISUAL ", statusStyle.Background(tcell.NewHexColor(0x684a67))
+		return " VISUAL ", statusStyle.Background(tcell.NewHexColor(0x40566b))
 	case core.VisualLine:
-		return " VISUAL LINE ", statusStyle.Background(tcell.NewHexColor(0x75502f))
+		return " VISUAL LINE ", statusStyle.Background(tcell.NewHexColor(0x684a67))
 	default:
-		return " NORMAL ", statusStyle.Background(tcell.NewHexColor(0x40566b))
+		return " NORMAL ", statusStyle.Background(tcell.NewHexColor(0x75502f))
 	}
 }
 

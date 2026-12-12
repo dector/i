@@ -76,10 +76,10 @@ func TestStatusModeBadge(t *testing.T) {
 		badge string
 		color int32
 	}{
-		{0, " NORMAL ", 0x40566b},
+		{0, " NORMAL ", 0x75502f},
 		{'i', " INSERT ", 0x44604b},
-		{'v', " VISUAL ", 0x684a67},
-		{'V', " VISUAL LINE ", 0x75502f},
+		{'v', " VISUAL ", 0x40566b},
+		{'V', " VISUAL LINE ", 0x684a67},
 	} {
 		t.Run(strings.TrimSpace(tt.badge), func(t *testing.T) {
 			e, screen := editorWithScreen(t, "text", 32, 2)
