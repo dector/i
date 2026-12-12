@@ -69,11 +69,27 @@ type Input struct {
 	Count    int
 }
 
-// Parser tracks an unfinished Normal-mode command for one view.
+type commandPhase uint8
+
+const (
+	ready commandPhase = iota
+	awaitOperatorMotion
+	awaitMotionSuffix
+	awaitReplacement
+	awaitIndentRepeat
+)
+
+type operatorBinding struct {
+	key rune
+	op  core.Operator
+}
+
+// Parser tracks an unfinished Vim command for one view.
 type Parser struct {
-	pending  rune
-	pendingG bool
-	count    int
+	phase     commandPhase
+	count     int
+	operator  operatorBinding
+	indentKey rune
 }
 
 func (p *Parser) Feed(mode core.Mode, key Key, char rune) Input {
@@ -82,102 +98,132 @@ func (p *Parser) Feed(mode core.Mode, key Key, char rune) Input {
 		return Input{Action: EnterNormal}
 	}
 	if mode == core.Insert {
-		switch key {
-		case Enter:
-			return Input{Action: InsertNewline}
-		case Tab:
-			return Input{Action: InsertText, Text: "\t"}
-		case Backspace:
-			return Input{Action: DeleteBack}
-		case Rune:
-			return Input{Action: InsertText, Text: string(char)}
-		}
-		if motion, ok := keyMotion(key, 0); ok {
-			return Input{Action: Move, Motion: motion, Count: 1}
-		}
-		return Input{}
+		return insertBinding(key, char)
 	}
+	input, waiting := p.feedCommand(mode, key, char)
+	if !waiting {
+		*p = Parser{}
+	}
+	return input
+}
 
+func insertBinding(key Key, char rune) Input {
+	switch key {
+	case Enter:
+		return Input{Action: InsertNewline}
+	case Tab:
+		return Input{Action: InsertText, Text: "\t"}
+	case Backspace:
+		return Input{Action: DeleteBack}
+	case Rune:
+		return Input{Action: InsertText, Text: string(char)}
+	}
+	if motion, ok := keyMotion(key, 0); ok {
+		return Input{Action: Move, Motion: motion, Count: 1}
+	}
+	return Input{}
+}
+
+// feedCommand reports whether the parser needs another key. Both completed
+// commands and invalid sequences leave the parser ready for a fresh command.
+func (p *Parser) feedCommand(mode core.Mode, key Key, char rune) (Input, bool) {
 	lineNumber := max(1, p.count)
 	count := min(9999, lineNumber) // Bound repeated work, not absolute line jumps.
-	pending := p.pending
-	if pending == 'r' {
-		*p = Parser{}
+	switch p.phase {
+	case awaitReplacement:
 		if key == Tab {
-			return Input{Action: ReplaceRune, Rune: '\t', Count: count}
+			return Input{Action: ReplaceRune, Rune: '\t', Count: count}, false
 		}
 		if key == Rune {
-			return Input{Action: ReplaceRune, Rune: char, Count: count}
+			return Input{Action: ReplaceRune, Rune: char, Count: count}, false
 		}
-		return Input{}
-	}
-	if pending == '<' || pending == '>' {
-		*p = Parser{}
-		if key == Rune && char == pending {
-			return indentInput(char, count)
+		return Input{}, false
+	case awaitIndentRepeat:
+		if key == Rune && char == p.indentKey {
+			return indentInput(char, count), false
 		}
-		return Input{}
-	}
-	if p.pendingG {
-		*p = Parser{}
+		return Input{}, false
+	case awaitMotionSuffix:
 		if key == Rune && char == 'g' {
-			return motionInput(pending, core.ToLineNumber, lineNumber)
+			return p.motionInput(core.ToLineNumber, lineNumber), false
 		}
-		return Input{}
+		return Input{}, false
 	}
-	if key == Rune && char == 'g' {
-		p.pendingG = true
-		return Input{}
-	}
-	if key == Rune && char == 'G' {
-		motion := core.ToLastLine
-		if p.count > 0 {
-			motion = core.ToLineNumber
+
+	// gg and G are valid both on their own and after an operator.
+	if key == Rune {
+		switch char {
+		case 'g':
+			p.phase = awaitMotionSuffix
+			return Input{}, true
+		case 'G':
+			if p.count > 0 {
+				return p.motionInput(core.ToLineNumber, lineNumber), false
+			}
+			return p.motionInput(core.ToLastLine, 1), false
 		}
-		*p = Parser{}
-		return motionInput(pending, motion, lineNumber)
 	}
-	if pending != 0 {
-		*p = Parser{}
-		if key == Rune && pending == char {
-			return motionInput(pending, core.WholeLine, count)
+	if p.phase == awaitOperatorMotion {
+		if key == Rune && char == p.operator.key {
+			return p.motionInput(core.WholeLine, count), false
 		}
 		if motion, ok := keyMotion(key, char); ok {
-			return motionInput(pending, motion, count)
+			return p.motionInput(motion, count), false
 		}
-		return Input{}
+		return Input{}, false
 	}
-	if key == Rune && (char >= '1' && char <= '9' || char == '0' && p.count > 0) {
-		digit := int(char - '0')
-		if p.count > (math.MaxInt-digit)/10 {
-			p.count = math.MaxInt
-		} else {
-			p.count = p.count*10 + digit
+	return p.feedFresh(mode, key, char, count)
+}
+
+func (p *Parser) feedFresh(mode core.Mode, key Key, char rune, count int) (Input, bool) {
+	if key == Rune {
+		if p.takeCount(char) {
+			return Input{}, true
 		}
-		return Input{}
-	}
-	if key == Rune && (char == '<' || char == '>') {
-		switch mode {
-		case core.Normal:
-			p.pending = char
-		case core.VisualLine:
-			p.count = 0
-			return indentInput(char, 1)
-		default:
-			p.count = 0
+		visual := mode == core.Visual || mode == core.VisualLine
+		if op, ok := operatorFor(char); ok {
+			if visual {
+				return Input{Action: Operate, Operator: op, Count: count}, false
+			}
+			p.phase = awaitOperatorMotion
+			p.operator = operatorBinding{key: char, op: op}
+			return Input{}, true
 		}
-		return Input{}
-	}
-	visual := mode == core.Visual || mode == core.VisualLine
-	if key == Rune && (char == 'd' || char == 'c' || char == 'y' || char == 'r' && !visual) {
-		if visual {
-			p.count = 0
-			return Input{Action: Operate, Operator: operator(char), Count: count}
+		switch char {
+		case 'r':
+			if !visual {
+				p.phase = awaitReplacement
+				return Input{}, true
+			}
+		case '<', '>':
+			switch mode {
+			case core.Normal:
+				p.phase = awaitIndentRepeat
+				p.indentKey = char
+				return Input{}, true
+			case core.VisualLine:
+				return indentInput(char, 1), false
+			}
 		}
-		p.pending = char
-		return Input{}
 	}
-	p.count = 0
+	return commandBinding(mode, key, char, count), false
+}
+
+func (p *Parser) takeCount(char rune) bool {
+	if char < '0' || char > '9' || char == '0' && p.count == 0 {
+		return false
+	}
+	digit := int(char - '0')
+	if p.count > (math.MaxInt-digit)/10 {
+		p.count = math.MaxInt
+	} else {
+		p.count = p.count*10 + digit
+	}
+	return true
+}
+
+func commandBinding(mode core.Mode, key Key, char rune, count int) Input {
+	// These jumps are standalone commands, not operator motions.
 	if key == Rune {
 		switch char {
 		case 'J':
@@ -214,7 +260,7 @@ func (p *Parser) Feed(mode core.Mode, key Key, char rune) Input {
 			return Input{Action: SearchPrevious, Count: count}
 		}
 	}
-	if visual {
+	if mode == core.Visual || mode == core.VisualLine {
 		return Input{}
 	}
 	if key == CtrlR {
@@ -229,7 +275,7 @@ func (p *Parser) Feed(mode core.Mode, key Key, char rune) Input {
 		case 'A':
 			return Input{Action: AppendEnd}
 		case 'x':
-			return motionInput('d', core.ToRight, count)
+			return Input{Action: Operate, Operator: core.Delete, Motion: core.ToRight, Count: count}
 		case 'o':
 			return Input{Action: OpenBelow}
 		case 'O':
@@ -254,21 +300,23 @@ func indentInput(char rune, count int) Input {
 	return Input{Action: Indent, Count: count}
 }
 
-func motionInput(pending rune, motion core.Motion, count int) Input {
-	if pending != 0 {
-		return Input{Action: Operate, Operator: operator(pending), Motion: motion, Count: count}
+func (p *Parser) motionInput(motion core.Motion, count int) Input {
+	if p.operator.key != 0 {
+		return Input{Action: Operate, Operator: p.operator.op, Motion: motion, Count: count}
 	}
 	return Input{Action: Move, Motion: motion, Count: count}
 }
 
-func operator(char rune) core.Operator {
+func operatorFor(char rune) (core.Operator, bool) {
 	switch char {
+	case 'd':
+		return core.Delete, true
 	case 'c':
-		return core.Change
+		return core.Change, true
 	case 'y':
-		return core.Yank
+		return core.Yank, true
 	default:
-		return core.Delete
+		return 0, false
 	}
 }
 
