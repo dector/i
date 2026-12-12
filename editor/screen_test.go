@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -101,6 +102,60 @@ func TestStatusModeBadge(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestUnsavedStatus(t *testing.T) {
+	const width = 72
+	const name = "long-filename-that-does-not-fit.txt"
+	e, screen := editorWithScreen(t, "", width, 3)
+	path := filepath.Join(t.TempDir(), name)
+	if quit, err := e.runCommand("e " + path); quit || err != nil {
+		t.Fatalf(":e = quit %v, error %v; want to open a buffer", quit, err)
+	}
+	press := func(r rune) { e.HandleEvent(tcell.NewEventKey(tcell.KeyRune, r, tcell.ModNone)) }
+	status := func() string {
+		e.Draw()
+		return screenText(screen, 2, width)
+	}
+	press('i')
+	press('x')
+	got := status()
+	if !strings.Contains(got, name+"*") {
+		t.Fatalf("edited status = %q; want asterisk after filename", got)
+	}
+	if _, _, style, _ := screen.GetContent(strings.IndexByte(got, '*'), 2); style != statusStyle.Foreground(unsavedColor).Bold(true) {
+		t.Errorf("asterisk style = %v; want bold orange", style)
+	}
+	press('\x1b')
+	press(':')
+	if got := status(); !strings.HasPrefix(got, ":") || !strings.HasSuffix(got, "*") {
+		t.Fatalf("prompt status = %q; want both prompt and asterisk", got)
+	}
+	press('\x1b')
+
+	screen.SetSize(32, 3)
+	e.Draw()
+	if got := screenText(screen, 2, 32); !strings.Contains(got, "*long-filename") {
+		t.Fatalf("narrow status = %q; want asterisk before filename", got)
+	}
+	screen.SetSize(8, 3)
+	e.Draw()
+	if got := screenText(screen, 2, 8); got != "*long-fi" {
+		t.Fatalf("very narrow status = %q; want asterisk and filename to take priority", got)
+	}
+	screen.SetSize(width, 3)
+	e.HandleEvent(tcell.NewEventKey(tcell.KeyCtrlS, 0, tcell.ModCtrl))
+	if got := status(); strings.TrimSpace(got) != "Saved" {
+		t.Fatalf("status after save = %q; want Saved with no unsaved indicator", got)
+	}
+	press('x')
+	if got := status(); !strings.Contains(got, name+"*") {
+		t.Fatalf("status after deleting = %q; want asterisk after filename", got)
+	}
+	press('u')
+	if got := status(); strings.Contains(got, "*") {
+		t.Fatalf("status after undo to saved state = %q; want no unsaved indicator", got)
 	}
 }
 

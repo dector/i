@@ -195,8 +195,8 @@ func TestCtrlSSavesAndReportsExternalChanges(t *testing.T) {
 		t.Fatal("Ctrl+S requested quit after a conflict")
 	}
 	e.Draw()
-	if status := screenText(screen, 3, width); !strings.Contains(status, "file changed on disk; not saved; use :w+") {
-		t.Fatalf("status = %q; want a conflict message suggesting :w+", status)
+	if status := screenText(screen, 3, width); !strings.Contains(status, "file changed on disk; not saved; use :w+") || !strings.HasSuffix(status, "*") {
+		t.Fatalf("status = %q; want a conflict message suggesting :w+ and an unsaved asterisk", status)
 	}
 	checkFile("README.md", "external")
 
@@ -210,6 +210,10 @@ func TestCtrlSSavesAndReportsExternalChanges(t *testing.T) {
 	checkFile("README-1.md", "older copy")
 	checkFile("README-2.md", "initial!?")
 	assertBufferText(t, e, "initial!?")
+	e.Draw()
+	if status := screenText(screen, 3, width); !strings.HasSuffix(status, "*") {
+		t.Fatalf("status after saving a copy = %q; want unsaved asterisk for the original buffer", status)
+	}
 }
 
 func TestEditNewFile(t *testing.T) {

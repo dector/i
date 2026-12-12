@@ -32,6 +32,7 @@
 - Opening a new path in an existing directory starts an empty buffer without creating a file. An untouched new buffer does not block quitting.
 - `Ctrl+S` and `:w` save the current buffer. On the first save of a new file, refuse to overwrite anything that appeared at the path after opening it. For existing files, check on save for content changes on disk since the file was opened or last saved. If the file changed externally, refuse to overwrite it and suggest `:w+`.
 - `:w+` saves a copy in the same directory without overwriting anything. It adds `-N` before the extension, using one more than the highest existing suffix (starting at `1`). For example, with `README.md` and `README-1.md` present, it writes `README-2.md`. The buffer stays attached to the original path and keeps its unsaved status.
+- The status bar and buffer list show an orange `*` after a modified filename, or before it if the name would be clipped. The status bar keeps the marker at the right edge while showing a message or prompt.
 - `:q` exits only when all buffers are clean; otherwise it names the unsaved files. `:wq` saves the current buffer and then follows the same quit rule. If saving fails, the editor stays open. `:q!` exits and discards unsaved changes in all buffers.
 - The `:` prompt is a small command set, not a general Ex parser. File operations are also available directly through the core API.
 

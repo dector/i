@@ -17,6 +17,7 @@ var (
 	gutterStyle        = textStyle.Foreground(tcell.NewHexColor(0xa0958e))
 	currentGutterStyle = textStyle.Foreground(tcell.NewHexColor(0xc9b8a9))
 	statusStyle        = textStyle.Foreground(tcell.NewHexColor(0xdbcec4)).Background(tcell.NewHexColor(0x201d1c))
+	unsavedColor       = tcell.NewHexColor(0xff8747)
 	selectionColor     = tcell.NewHexColor(0x53433c)
 )
 
@@ -42,7 +43,14 @@ func (e *Editor) Draw() {
 			if b.ID == e.view.Active() {
 				active = ">"
 			}
-			e.drawText(y, fmt.Sprintf("%s %d %s%s", active, b.ID, b.Path, dirtyMark(b)), 0, width, textStyle)
+			prefix := fmt.Sprintf("%s %d ", active, b.ID)
+			label := prefix + b.Path
+			mark := -1
+			if b.Dirty {
+				label, mark = markedFilename(prefix, b.Path, width)
+			}
+			e.drawText(y, label, 0, width, textStyle)
+			e.drawUnsavedMark(mark, y, textStyle)
 		}
 		status := e.message
 		if status == "" {
@@ -57,33 +65,59 @@ func (e *Editor) Draw() {
 	if err != nil {
 		e.message = err.Error()
 	}
+	var active core.BufferStatus
+	for _, b := range e.session.Buffers() {
+		if b.ID == id {
+			active = b
+			break
+		}
+	}
+	statusWidth := width
+	mark := -1
+	if active.Dirty && (e.prompt != 0 || e.message != "") {
+		// With no filename on this row, keep the mark at the right edge.
+		mark = width - 1
+		statusWidth = mark
+		if statusWidth > 1 {
+			statusWidth--
+			e.screen.SetContent(statusWidth, height-1, ' ', nil, statusStyle)
+		}
+	}
 	if e.prompt != 0 {
 		t := string(e.prompt) + e.command
 		col := screenColumn(t)
-		left := max(0, col-width+1)
-		e.drawStatus(t, left, width, height)
-		e.screen.ShowCursor(col-left, height-1)
+		left := max(0, col-statusWidth+1)
+		e.drawStatus(t, left, statusWidth, height)
+		e.drawUnsavedMark(mark, height-1, statusStyle)
+		if statusWidth > 0 {
+			e.screen.ShowCursor(col-left, height-1)
+		}
 		return
 	}
 
 	status := e.message
 	var badge string
 	var badgeStyle tcell.Style
-	if status == "" {
-		for _, b := range e.session.Buffers() {
-			if b.ID == id {
-				badge, badgeStyle = modeBadge(e.view.Mode())
-				status = fmt.Sprintf("%s [%d] %s%s  %d:%d", badge, id, filepath.Base(b.Path), dirtyMark(b), cursor.Line+1, col+1)
-				break
+	if status == "" && active.ID != 0 {
+		badge, badgeStyle = modeBadge(e.view.Mode())
+		prefix := fmt.Sprintf("%s [%d] ", badge, id)
+		name := filepath.Base(active.Path)
+		status = prefix + name
+		if active.Dirty {
+			status, mark = markedFilename(prefix, name, width)
+			if mark == 0 {
+				badge = ""
 			}
 		}
+		status += fmt.Sprintf("  %d:%d", cursor.Line+1, col+1)
 	}
-	e.drawStatus(status, 0, width, height)
-	e.drawText(height-1, badge, 0, width, badgeStyle)
+	e.drawStatus(status, 0, statusWidth, height)
+	e.drawText(height-1, badge, 0, statusWidth, badgeStyle)
+	e.drawUnsavedMark(mark, height-1, statusStyle)
 	if pending := e.parser.Pending(); e.message == "" && pending != "" {
 		hint := pending + " …"
 		hintWidth := screenColumn(hint)
-		if x := width - hintWidth; x > screenColumn(status) {
+		if x := statusWidth - hintWidth; x > screenColumn(status) {
 			e.drawLine(x, height-1, hint, 0, hintWidth, statusStyle, 0, 0)
 		}
 	}
@@ -221,9 +255,20 @@ func glyphAt(r rune, col int) (rune, int) {
 	return r, runewidth.RuneWidth(r)
 }
 
-func dirtyMark(b core.BufferStatus) string {
-	if b.Dirty {
-		return " [+]"
+// markedFilename returns the label and the screen column of its asterisk.
+func markedFilename(prefix, name string, width int) (string, int) {
+	if end := screenColumn(prefix + name); end < width {
+		return prefix + name + "*", end
 	}
-	return ""
+	if start := screenColumn(prefix); start+1 < width {
+		return prefix + "*" + name, start
+	}
+	// Drop the prefix if it would hide the mark or leave no room for the name.
+	return "*" + name, 0
+}
+
+func (e *Editor) drawUnsavedMark(x, y int, style tcell.Style) {
+	if x >= 0 {
+		e.screen.SetContent(x, y, '*', nil, style.Foreground(unsavedColor).Bold(true))
+	}
 }
