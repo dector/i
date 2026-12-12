@@ -6,7 +6,7 @@ import (
 	"i/core"
 )
 
-func TestNewMotions(t *testing.T) {
+func TestCommandSequences(t *testing.T) {
 	for _, tc := range []struct {
 		keys string
 		mode core.Mode
@@ -18,6 +18,19 @@ func TestNewMotions(t *testing.T) {
 		{"K", core.VisualLine, Input{Action: Move, Motion: core.ToUp, Count: 5}},
 		{"J", core.Insert, Input{Action: InsertText, Text: "J"}},
 		{"K", core.Insert, Input{Action: InsertText, Text: "K"}},
+		{"dJ", core.Normal, Input{}},
+		{"dK", core.Normal, Input{}},
+		{"0", core.Normal, Input{Action: Move, Motion: core.ToLineStart, Count: 1}},
+		{"20w", core.Normal, Input{Action: Move, Motion: core.WordStart, Count: 20}},
+		{"2dw", core.Normal, Input{Action: Operate, Operator: core.Delete, Motion: core.WordStart, Count: 2}},
+		{"2>>", core.Normal, Input{Action: Indent, Count: 2}},
+		{"<<", core.Normal, Input{Action: Outdent, Count: 1}},
+		{"><", core.Normal, Input{}},
+		{">g", core.Normal, Input{}},
+		{"2>", core.VisualLine, Input{Action: Indent, Count: 1}},
+		{"<", core.VisualLine, Input{Action: Outdent, Count: 1}},
+		{">", core.Visual, Input{}},
+		{"<", core.Visual, Input{}},
 		{"gg", core.Normal, Input{Action: Move, Motion: core.ToLineNumber, Count: 1}},
 		{"42gg", core.Normal, Input{Action: Move, Motion: core.ToLineNumber, Count: 42}},
 		{"G", core.Normal, Input{Action: Move, Motion: core.ToLastLine, Count: 1}},
@@ -31,6 +44,7 @@ func TestNewMotions(t *testing.T) {
 		{"db", core.Normal, Input{Action: Operate, Operator: core.Delete, Motion: core.PrevWordStart, Count: 1}},
 		{"cB", core.Normal, Input{Action: Operate, Operator: core.Change, Motion: core.PrevBigWordStart, Count: 1}},
 		{"ygg", core.Normal, Input{Action: Operate, Operator: core.Yank, Motion: core.ToLineNumber, Count: 1}},
+		{"42dgg", core.Normal, Input{Action: Operate, Operator: core.Delete, Motion: core.ToLineNumber, Count: 42}},
 		{"dG", core.Normal, Input{Action: Operate, Operator: core.Delete, Motion: core.ToLastLine, Count: 1}},
 		{"rg", core.Normal, Input{Action: ReplaceRune, Rune: 'g', Count: 1}},
 	} {
@@ -52,16 +66,36 @@ func TestNewMotions(t *testing.T) {
 	}
 }
 
-func TestCancelPendingJump(t *testing.T) {
-	for _, cancel := range []Key{Escape, Rune} {
-		var p Parser
-		for _, r := range "2dg" {
-			p.Feed(core.Normal, Rune, r)
+func TestCancelPendingCommand(t *testing.T) {
+	for _, prefix := range []string{"2", "2d", "2dg", "2r", "2>"} {
+		t.Run(prefix, func(t *testing.T) {
+			var p Parser
+			for _, r := range prefix {
+				p.Feed(core.Normal, Rune, r)
+			}
+			if got := p.Feed(core.Normal, Escape, 0); got != (Input{Action: EnterNormal}) {
+				t.Fatalf("Escape: got %+v; want EnterNormal", got)
+			}
+			if p != (Parser{}) {
+				t.Fatalf("parser did not reset after Escape: %+v", p)
+			}
+			want := Input{Action: Move, Motion: core.ToLastLine, Count: 1}
+			if got := p.Feed(core.Normal, Rune, 'G'); got != want {
+				t.Fatalf("G after Escape: got %+v; want %+v", got, want)
+			}
+		})
+	}
+}
+
+func TestInvalidMotionSuffixClearsPendingOperator(t *testing.T) {
+	var p Parser
+	for _, r := range "2dg?" {
+		if got := p.Feed(core.Normal, Rune, r); got != (Input{}) {
+			t.Fatalf("2dg?: got unexpected input %+v at %q", got, r)
 		}
-		p.Feed(core.Normal, cancel, '?')
-		want := Input{Action: Move, Motion: core.ToLastLine, Count: 1}
-		if got := p.Feed(core.Normal, Rune, 'G'); got != want {
-			t.Fatalf("G after cancel: got %+v; want %+v", got, want)
-		}
+	}
+	want := Input{Action: Move, Motion: core.ToLastLine, Count: 1}
+	if got := p.Feed(core.Normal, Rune, 'G'); got != want {
+		t.Fatalf("G after invalid suffix: got %+v; want %+v", got, want)
 	}
 }
