@@ -3,3 +3,7 @@ default task=run
 task run {
     cmd #"sh -c 'if [ "$#" -eq 0 ]; then set -- README.md; fi; exec go run ./cmd/editor "$@"' editor"#
 }
+
+task install {
+    cmd #"sh -eu -c 'tmp=$(mktemp -d); trap "rm -rf -- \"$tmp\"" EXIT; go build -o "$tmp/i" ./cmd/editor; mkdir -p "$HOME/.local/bin"; install -m 755 "$tmp/i" "$HOME/.local/bin/i"'"#
+}
