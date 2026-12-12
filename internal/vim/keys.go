@@ -3,6 +3,7 @@ package vim
 
 import (
 	"math"
+	"strconv"
 
 	"i/core"
 )
@@ -90,6 +91,26 @@ type Parser struct {
 	count     int
 	operator  operatorBinding
 	indentKey rune
+}
+
+// Pending returns the unfinished command prefix, or an empty string when ready.
+func (p *Parser) Pending() string {
+	var prefix string
+	if p.count > 0 {
+		prefix = strconv.Itoa(p.count)
+	}
+	if p.operator.key != 0 {
+		prefix += string(p.operator.key)
+	}
+	switch p.phase {
+	case awaitMotionSuffix:
+		prefix += "g"
+	case awaitReplacement:
+		prefix += "r"
+	case awaitIndentRepeat:
+		prefix += string(p.indentKey)
+	}
+	return prefix
 }
 
 func (p *Parser) Feed(mode core.Mode, key Key, char rune) Input {

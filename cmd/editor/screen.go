@@ -95,6 +95,13 @@ func (e *editor) draw() {
 	}
 	e.drawStatus(status, 0, width, height)
 	e.drawText(height-1, badge, 0, width, badgeStyle)
+	if pending := e.parser.Pending(); e.message == "" && pending != "" {
+		hint := pending + " …"
+		hintWidth := screenColumn(hint)
+		if x := width - hintWidth; x > screenColumn(status) {
+			e.drawLine(x, height-1, hint, 0, hintWidth, statusStyle, 0, 0)
+		}
+	}
 	if cursorX >= 0 {
 		e.screen.ShowCursor(cursorX, cursor.Line-e.top)
 	}
