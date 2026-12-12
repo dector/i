@@ -70,6 +70,40 @@ func TestScreenPalette(t *testing.T) {
 	assertStyle(31, 4, statusStyle)
 }
 
+func TestStatusModeBadge(t *testing.T) {
+	for _, tt := range []struct {
+		key   rune
+		badge string
+		color int32
+	}{
+		{0, " NORMAL ", 0x40566b},
+		{'i', " INSERT ", 0x44604b},
+		{'v', " VISUAL ", 0x684a67},
+		{'V', " VISUAL LINE ", 0x75502f},
+	} {
+		t.Run(strings.TrimSpace(tt.badge), func(t *testing.T) {
+			e, screen := editorWithScreen(t, "text", 32, 2)
+			if tt.key != 0 {
+				e.key(tcell.NewEventKey(tcell.KeyRune, tt.key, tcell.ModNone))
+			}
+			e.draw()
+			if got := screenText(screen, 1, len(tt.badge)+2); got != tt.badge+" [" {
+				t.Fatalf("status prefix = %q; want %q", got, tt.badge+" [")
+			}
+			wantBadge := statusStyle.Background(tcell.NewHexColor(tt.color))
+			for x := 0; x < 32; x++ {
+				want := statusStyle
+				if x < len(tt.badge) {
+					want = wantBadge
+				}
+				if _, _, got, _ := screen.GetContent(x, 1); got != want {
+					t.Errorf("status cell %d style = %v; want %v", x, got, want)
+				}
+			}
+		})
+	}
+}
+
 func TestGutterStaysFixedDuringHorizontalScroll(t *testing.T) {
 	e, screen := editorWithScreen(t, "a\t界bcdef", 8, 2)
 	if err := e.view.MoveMotion(core.ToRight, 5); err != nil {

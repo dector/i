@@ -82,26 +82,34 @@ func (e *editor) draw() {
 	}
 
 	status := e.message
+	var badge string
+	var badgeStyle tcell.Style
 	if status == "" {
-		mode := "NORMAL"
-		switch e.view.Mode() {
-		case core.Insert:
-			mode = "INSERT"
-		case core.Visual:
-			mode = "VISUAL"
-		case core.VisualLine:
-			mode = "VISUAL LINE"
-		}
 		for _, b := range e.session.Buffers() {
 			if b.ID == id {
-				status = fmt.Sprintf(" %s  [%d] %s%s  %d:%d", mode, id, filepath.Base(b.Path), dirtyMark(b), cursor.Line+1, col+1)
+				badge, badgeStyle = modeBadge(e.view.Mode())
+				status = fmt.Sprintf("%s [%d] %s%s  %d:%d", badge, id, filepath.Base(b.Path), dirtyMark(b), cursor.Line+1, col+1)
 				break
 			}
 		}
 	}
 	e.drawStatus(status, 0, width, height)
+	e.drawText(height-1, badge, 0, width, badgeStyle)
 	if cursorX >= 0 {
 		e.screen.ShowCursor(cursorX, cursor.Line-e.top)
+	}
+}
+
+func modeBadge(mode core.Mode) (string, tcell.Style) {
+	switch mode {
+	case core.Insert:
+		return " INSERT ", statusStyle.Background(tcell.NewHexColor(0x44604b))
+	case core.Visual:
+		return " VISUAL ", statusStyle.Background(tcell.NewHexColor(0x684a67))
+	case core.VisualLine:
+		return " VISUAL LINE ", statusStyle.Background(tcell.NewHexColor(0x75502f))
+	default:
+		return " NORMAL ", statusStyle.Background(tcell.NewHexColor(0x40566b))
 	}
 }
 
