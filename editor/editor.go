@@ -27,14 +27,23 @@ type Editor struct {
 	paste        strings.Builder
 	indentSpaces bool
 	syntaxOff    bool
-	syntax       syntaxCache
+	syntax       *syntaxWorker
 }
 
 // New attaches the editor to an initialized screen and a view with an active
 // buffer. The caller owns the screen and handles polling, resize, and flushing.
-// Enable paste on the screen to forward bracketed paste events.
+// Enable paste on the screen to forward bracketed paste events. Redraw after
+// interrupts as well as input events: syntax updates can wake the event loop.
 func New(screen tcell.Screen, view *core.View) *Editor {
 	return &Editor{screen: screen, session: view.Session(), view: view}
+}
+
+// Close stops background work. Call it when done with the editor, before
+// releasing the screen. It does not close the screen or remove buffers.
+func (e *Editor) Close() {
+	if e.syntax != nil {
+		e.syntax.close()
+	}
 }
 
 // HandleEvent processes a key or paste event. A true result requests that the
@@ -65,6 +74,7 @@ func Run(view *core.View) error {
 	screen.EnablePaste()
 
 	e := New(screen, view)
+	defer e.Close()
 	for {
 		if !e.pasting {
 			e.Draw()

@@ -43,6 +43,11 @@ func run(path string) error {
 	screen.EnablePaste()
 
 	var active *editor.Editor
+	defer func() {
+		if active != nil {
+			active.Close()
+		}
+	}()
 	for {
 		if active != nil {
 			active.Draw()
@@ -64,6 +69,7 @@ func run(path string) error {
 		}
 		if active != nil {
 			if active.HandleEvent(event) {
+				active.Close()
 				active = nil
 			}
 			continue

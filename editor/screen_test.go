@@ -204,7 +204,9 @@ func editorWithScreen(t *testing.T, text string, width, height int) (*Editor, tc
 	if err := view.Select(id); err != nil {
 		t.Fatal(err)
 	}
-	return New(screen, view), screen
+	e := New(screen, view)
+	t.Cleanup(e.Close)
+	return e, screen
 }
 
 func screenText(screen tcell.Screen, y, width int) string {

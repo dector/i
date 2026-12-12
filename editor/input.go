@@ -263,7 +263,9 @@ func (e *Editor) runCommand(command string) (bool, error) {
 			e.indentSpaces = true
 		case "syntax off":
 			e.syntaxOff = true
-			e.syntax = syntaxCache{}
+			if e.syntax != nil {
+				e.syntax.clear()
+			}
 		case "syntax-engine chroma":
 			e.syntaxOff = false
 		case "syntax-engine tree-sitter":

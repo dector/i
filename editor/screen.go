@@ -154,7 +154,7 @@ func (e *Editor) drawBuffer(id core.BufferID, path string, cursor core.Position,
 	if err != nil {
 		return 0, -1, err
 	}
-	syntax := e.syntaxLines(id, path, info.LineCount, rev)
+	syntax := e.bufferSyntax(syntaxKey{id: id, path: path, revision: rev})
 
 	gutter := len(strconv.Itoa(info.FileLineCount)) + 1 // digits and a space
 	if gutter >= width {
@@ -178,10 +178,7 @@ func (e *Editor) drawBuffer(id core.BufferID, path string, cursor core.Position,
 			}
 			e.drawText(y, label, 0, gutter-1, style)
 		}
-		var spans []syntaxSpan
-		if lineNumber < len(syntax) {
-			spans = syntax[lineNumber]
-		}
+		spans := syntax.spansAt(rev, lineNumber, line)
 		start, end := selectedBytes(selection, visual, lineNumber, len(line))
 		e.drawLine(gutter, y, line, e.left, textWidth, textStyle, start, end, spans)
 	}
