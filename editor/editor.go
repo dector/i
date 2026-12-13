@@ -64,7 +64,7 @@ func (e *Editor) HandleEvent(event tcell.Event) (quit bool) {
 // stops delivering events, then restores it. The view must have an active
 // buffer. The caller must release the terminal before calling Run.
 func Run(view *core.View) error {
-	screen, err := tcell.NewScreen()
+	screen, err := newEditorScreen()
 	if err != nil {
 		return err
 	}
@@ -81,12 +81,19 @@ func Run(view *core.View) error {
 			e.Draw()
 			screen.Show()
 		}
-		event := screen.PollEvent()
-		if event == nil || e.HandleEvent(event) {
-			return nil
-		}
-		if _, ok := event.(*tcell.EventResize); ok {
-			screen.Sync()
+		// Draw once for a burst of already queued events (e.g. gg or key
+		// repeat). Limit the batch so a busy queue can't starve rendering.
+		for i := 0; i < 32; i++ {
+			event := screen.PollEvent()
+			if event == nil || e.HandleEvent(event) {
+				return nil
+			}
+			if _, ok := event.(*tcell.EventResize); ok {
+				screen.Sync()
+			}
+			if !screen.HasPendingEvent() {
+				break
+			}
 		}
 	}
 }
