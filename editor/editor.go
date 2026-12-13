@@ -16,6 +16,7 @@ type Editor struct {
 	session *core.Session
 	view    *core.View
 	parser  vim.Parser
+	frame   screenFrame
 
 	top, left    int
 	prompt       rune

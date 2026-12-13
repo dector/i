@@ -27,13 +27,16 @@ func (e *Editor) Draw() {
 	if e.pasting {
 		return
 	}
-	e.screen.Fill(' ', textStyle)
-	e.screen.HideCursor()
 	width, height := e.screen.Size()
 	if width < 1 || height < 1 {
 		return
 	}
+	e.frame.reset(width, height, textStyle)
+	e.compose(width, height)
+	e.frame.present(e.screen)
+}
 
+func (e *Editor) compose(width, height int) {
 	if e.listing != nil {
 		for y, b := range e.listing {
 			if y >= height-1 {
@@ -80,7 +83,7 @@ func (e *Editor) Draw() {
 		statusWidth = mark
 		if statusWidth > 1 {
 			statusWidth--
-			e.screen.SetContent(statusWidth, height-1, ' ', nil, statusStyle)
+			e.frame.put(statusWidth, height-1, ' ', 1, statusStyle)
 		}
 	}
 	if e.prompt != 0 {
@@ -90,7 +93,7 @@ func (e *Editor) Draw() {
 		e.drawStatus(t, left, statusWidth, height)
 		e.drawUnsavedMark(mark, height-1, statusStyle)
 		if statusWidth > 0 {
-			e.screen.ShowCursor(col-left, height-1)
+			e.frame.cursorX, e.frame.cursorY = col-left, height-1
 		}
 		return
 	}
@@ -122,7 +125,7 @@ func (e *Editor) Draw() {
 		}
 	}
 	if cursorX >= 0 {
-		e.screen.ShowCursor(cursorX, cursor.Line-e.top)
+		e.frame.cursorX, e.frame.cursorY = cursorX, cursor.Line-e.top
 	}
 }
 
@@ -187,7 +190,7 @@ func (e *Editor) drawBuffer(id core.BufferID, path string, cursor core.Position,
 
 func (e *Editor) drawStatus(text string, left, width, height int) {
 	for x := 0; x < width; x++ {
-		e.screen.SetContent(x, height-1, ' ', nil, statusStyle)
+		e.frame.put(x, height-1, ' ', 1, statusStyle)
 	}
 	e.drawText(height-1, text, left, width, statusStyle)
 }
@@ -222,7 +225,7 @@ func (e *Editor) drawLine(origin, y int, text string, left, width int, style tce
 		selected := start <= i && i < end
 		if r == '\t' && selected {
 			for cell := max(0, x); cell < min(width, x+size); cell++ {
-				e.screen.SetContent(origin+cell, y, ' ', nil, highlight)
+				e.frame.put(origin+cell, y, ' ', 1, highlight)
 			}
 		} else if size > 0 && x >= 0 && x+size <= width && r != '\t' {
 			glyphStyle := style
@@ -235,12 +238,12 @@ func (e *Editor) drawLine(origin, y int, text string, left, width int, style tce
 			if selected {
 				glyphStyle = glyphStyle.Background(selectionColor)
 			}
-			e.screen.SetContent(origin+x, y, glyph, nil, glyphStyle)
+			e.frame.put(origin+x, y, glyph, size, glyphStyle)
 		}
 		col += size
 	}
 	if x := col - left; x >= 0 && x < width && start <= len(text) && len(text) < end {
-		e.screen.SetContent(origin+x, y, ' ', nil, highlight)
+		e.frame.put(origin+x, y, ' ', 1, highlight)
 	}
 }
 
@@ -277,6 +280,6 @@ func markedFilename(prefix, name string, width int) (string, int) {
 
 func (e *Editor) drawUnsavedMark(x, y int, style tcell.Style) {
 	if x >= 0 {
-		e.screen.SetContent(x, y, '*', nil, style.Foreground(unsavedColor).Bold(true))
+		e.frame.put(x, y, '*', 1, style.Foreground(unsavedColor).Bold(true))
 	}
 }

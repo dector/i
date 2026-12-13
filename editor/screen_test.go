@@ -10,6 +10,77 @@ import (
 	"i/core"
 )
 
+type countingScreen struct {
+	tcell.Screen
+	writes [][2]int
+	fills  int
+}
+
+func (s *countingScreen) Put(x, y int, str string, style tcell.Style) (string, int) {
+	s.writes = append(s.writes, [2]int{x, y})
+	return s.Screen.Put(x, y, str, style)
+}
+
+func (s *countingScreen) SetContent(x, y int, r rune, combining []rune, style tcell.Style) {
+	s.writes = append(s.writes, [2]int{x, y})
+	s.Screen.SetContent(x, y, r, combining, style)
+}
+
+func (s *countingScreen) Fill(r rune, style tcell.Style) {
+	s.fills++
+	s.Screen.Fill(r, style)
+}
+
+func TestCursorMotionDoesNotRewriteVisibleText(t *testing.T) {
+	e, screen := editorWithScreen(t, "package editor\n\nfunc example() {}", 80, 5)
+	counted := &countingScreen{Screen: screen}
+	e.screen = counted
+	e.Draw()
+	screen.Show()
+	counted.writes = nil
+	e.Draw()
+	if len(counted.writes) != 0 {
+		t.Fatalf("unchanged frame wrote %d cells", len(counted.writes))
+	}
+
+	e.HandleEvent(tcell.NewEventKey(tcell.KeyRune, 'j', tcell.ModNone))
+	e.Draw()
+	if counted.fills != 0 {
+		t.Fatalf("drawing cleared the screen %d times", counted.fills)
+	}
+	if len(counted.writes) == 0 {
+		t.Fatal("moving down should update the gutter and status")
+	}
+	for _, pos := range counted.writes {
+		if pos[1] < 4 && pos[0] != 0 {
+			t.Errorf("cursor movement rewrote buffer cell %v", pos)
+		}
+	}
+	assertScreenCursor(t, screen, 2, 1)
+
+	// If the host paints between draws, compare against what is on screen.
+	screen.Put(2, 0, "X", textStyle)
+	e.Draw()
+	if got := screenText(screen, 0, 9); got != "1 package" {
+		t.Fatalf("row after host draw = %q; want restored text", got)
+	}
+}
+
+func TestRedrawAfterWideGlyphDeletion(t *testing.T) {
+	e, screen := editorWithScreen(t, "界x", 32, 3)
+	e.Draw()
+	screen.Show()
+	if r, _, _, width := screen.GetContent(2, 0); r != '界' || width != 2 {
+		t.Fatalf("initial glyph = %q, width %d; want 界, width 2", r, width)
+	}
+	e.HandleEvent(tcell.NewEventKey(tcell.KeyRune, 'x', tcell.ModNone))
+	e.Draw()
+	screen.Show()
+	if got := screenText(screen, 0, 5); got != "1 x  " {
+		t.Fatalf("row after deleting wide glyph = %q; want no stale cells", got)
+	}
+}
+
 func TestLineNumberGutter(t *testing.T) {
 	e, screen := editorWithScreen(t, strings.Repeat("text\n", 10), 32, 5)
 	e.Draw()
