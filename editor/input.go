@@ -232,6 +232,13 @@ func (e *Editor) scroll(action vim.Action, count int) error {
 func (e *Editor) runCommand(command string) (bool, error) {
 	name, arg, _ := strings.Cut(strings.TrimSpace(command), " ")
 	arg = strings.TrimSpace(arg)
+	if e.options.SingleBuffer {
+		switch name {
+		case "", "set", "q", "q!":
+		default:
+			return false, fmt.Errorf(":%s is unavailable in single-buffer mode", name)
+		}
+	}
 	switch name {
 	case "":
 		return false, nil
@@ -288,6 +295,12 @@ func (e *Editor) runCommand(command string) (bool, error) {
 		return false, nil
 	}
 	if name == "q!" {
+		if e.options.DisableForceQuit {
+			return false, errors.New(":q! is disabled")
+		}
+		return true, nil
+	}
+	if name == "q" && e.options.SingleBuffer {
 		return true, nil
 	}
 	if name == "w+" {
@@ -316,6 +329,9 @@ func (e *Editor) runCommand(command string) (bool, error) {
 }
 
 func (e *Editor) save() error {
+	if e.options.SingleBuffer {
+		return errors.New("saving is unavailable in single-buffer mode")
+	}
 	err := e.session.SaveFile(e.view.Active())
 	if errors.Is(err, core.ErrFileChanged) {
 		return fmt.Errorf("%w; use :w+ to save a copy", core.ErrFileChanged)

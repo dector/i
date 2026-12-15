@@ -17,6 +17,7 @@ type Editor struct {
 	view    *core.View
 	parser  vim.Parser
 	frame   screenFrame
+	options Options
 
 	top, left    int
 	prompt       rune
@@ -31,12 +32,29 @@ type Editor struct {
 	syntax       *syntaxWorker
 }
 
+// Options configures an editor created by NewWithOptions. The zero value
+// preserves the standalone editor's behavior.
+type Options struct {
+	// SingleBuffer restricts editor commands to the active buffer. It disables
+	// file access and buffer switching through the editor, and lets :q return
+	// to the host without saving or discarding text. It does not sandbox the host.
+	SingleBuffer bool
+
+	// DisableForceQuit disables :q! independently of SingleBuffer.
+	DisableForceQuit bool
+}
+
 // New attaches the editor to an initialized screen and a view with an active
 // buffer. The caller owns the screen and handles polling, resize, and flushing.
 // Enable paste on the screen to forward bracketed paste events. Redraw after
 // interrupts as well as input events: syntax updates can wake the event loop.
 func New(screen tcell.Screen, view *core.View) *Editor {
-	return &Editor{screen: screen, session: view.Session(), view: view}
+	return NewWithOptions(screen, view, Options{})
+}
+
+// NewWithOptions is like New with explicit editor options.
+func NewWithOptions(screen tcell.Screen, view *core.View, options Options) *Editor {
+	return &Editor{screen: screen, session: view.Session(), view: view, options: options}
 }
 
 // Close stops background work. Call it when done with the editor, before
