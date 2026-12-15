@@ -77,7 +77,8 @@ func (e *Editor) compose(width, height int) {
 	}
 	statusWidth := width
 	mark := -1
-	if active.Dirty && (e.prompt != 0 || e.message != "") {
+	showUnsaved := active.Dirty && !e.options.SingleBuffer
+	if showUnsaved && (e.prompt != 0 || e.message != "") {
 		// With no filename on this row, keep the mark at the right edge.
 		mark = width - 1
 		statusWidth = mark
@@ -106,7 +107,7 @@ func (e *Editor) compose(width, height int) {
 		prefix := fmt.Sprintf("%s [%d] ", badge, id)
 		name := filepath.Base(active.Path)
 		status = prefix + name
-		if active.Dirty {
+		if showUnsaved {
 			status, mark = markedFilename(prefix, name, width)
 			if mark == 0 {
 				badge = ""

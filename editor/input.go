@@ -234,7 +234,7 @@ func (e *Editor) runCommand(command string) (bool, error) {
 	arg = strings.TrimSpace(arg)
 	if e.options.SingleBuffer {
 		switch name {
-		case "", "set", "q", "q!":
+		case "", "set", "q", "q!", "w":
 		default:
 			return false, fmt.Errorf(":%s is unavailable in single-buffer mode", name)
 		}
@@ -330,7 +330,11 @@ func (e *Editor) runCommand(command string) (bool, error) {
 
 func (e *Editor) save() error {
 	if e.options.SingleBuffer {
-		return errors.New("saving is unavailable in single-buffer mode")
+		if e.options.RequestSave == nil {
+			return errors.New("saving is unavailable in single-buffer mode")
+		}
+		e.options.RequestSave()
+		return nil
 	}
 	err := e.session.SaveFile(e.view.Active())
 	if errors.Is(err, core.ErrFileChanged) {

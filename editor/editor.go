@@ -37,8 +37,14 @@ type Editor struct {
 type Options struct {
 	// SingleBuffer restricts editor commands to the active buffer. It disables
 	// file access and buffer switching through the editor, and lets :q return
-	// to the host without saving or discarding text. It does not sandbox the host.
+	// to the host without saving or discarding text. It hides the unsaved marker
+	// because persistence belongs to the host. It does not sandbox the host.
 	SingleBuffer bool
+
+	// RequestSave handles :w and Ctrl+S in SingleBuffer mode. The callback runs
+	// on the editor event loop and can enqueue a host save. A nil callback keeps
+	// saving unavailable. The editor never writes the buffer to a file in this mode.
+	RequestSave func()
 
 	// DisableForceQuit disables :q! independently of SingleBuffer.
 	DisableForceQuit bool
