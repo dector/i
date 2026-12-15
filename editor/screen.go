@@ -71,7 +71,14 @@ func (e *Editor) compose(width, height int) {
 			break
 		}
 	}
-	col, cursorX, err := e.drawBuffer(id, active.Path, cursor, width, height-1)
+	var col, cursorX, cursorY int
+	var err error
+	if e.softWrap {
+		col, cursorX, cursorY, err = e.drawWrappedBuffer(id, active.Path, cursor, width, height-1)
+	} else {
+		col, cursorX, err = e.drawBuffer(id, active.Path, cursor, width, height-1)
+		cursorY = cursor.Line - e.top
+	}
 	if err != nil {
 		e.message = err.Error()
 	}
@@ -126,7 +133,7 @@ func (e *Editor) compose(width, height int) {
 		}
 	}
 	if cursorX >= 0 {
-		e.frame.cursorX, e.frame.cursorY = cursorX, cursor.Line-e.top
+		e.frame.cursorX, e.frame.cursorY = cursorX, cursorY
 	}
 }
 
@@ -160,10 +167,7 @@ func (e *Editor) drawBuffer(id core.BufferID, path string, cursor core.Position,
 	}
 	syntax := e.bufferSyntax(syntaxKey{id: id, path: path, revision: rev})
 
-	gutter := len(strconv.Itoa(info.FileLineCount)) + 1 // digits and a space
-	if gutter >= width {
-		gutter = 0 // Always leave room for text.
-	}
+	gutter := bufferGutter(info.FileLineCount, width)
 	textWidth := width - gutter
 	col, cursorX := 0, -1
 	if y := cursor.Line - e.top; y >= 0 && y < len(lines) && cursor.Byte <= len(lines[y]) {
@@ -174,19 +178,34 @@ func (e *Editor) drawBuffer(id core.BufferID, path string, cursor core.Position,
 	selection, visual := e.view.Selection()
 	for y, line := range lines {
 		lineNumber := e.top + y
-		if gutter > 0 && lineNumber < info.FileLineCount {
-			label := fmt.Sprintf("%*d", gutter-1, lineNumber+1)
-			style := gutterStyle
-			if lineNumber == cursor.Line {
-				style = currentGutterStyle
-			}
-			e.drawText(y, label, 0, gutter-1, style)
+		if lineNumber < info.FileLineCount {
+			e.drawLineNumber(y, gutter, lineNumber, cursor.Line)
 		}
 		spans := syntax.spansAt(rev, lineNumber, line)
 		start, end := selectedBytes(selection, visual, lineNumber, len(line))
 		e.drawLine(gutter, y, line, e.left, textWidth, textStyle, start, end, spans)
 	}
 	return col, cursorX, nil
+}
+
+func bufferGutter(lineCount, width int) int {
+	gutter := len(strconv.Itoa(lineCount)) + 1 // Digits and a space.
+	if gutter >= width {
+		return 0 // Always leave room for text.
+	}
+	return gutter
+}
+
+func (e *Editor) drawLineNumber(y, gutter, line, current int) {
+	if gutter == 0 {
+		return
+	}
+	label := fmt.Sprintf("%*d", gutter-1, line+1)
+	style := gutterStyle
+	if line == current {
+		style = currentGutterStyle
+	}
+	e.drawText(y, label, 0, gutter-1, style)
 }
 
 func (e *Editor) drawStatus(text string, left, width, height int) {
@@ -215,9 +234,15 @@ func (e *Editor) drawText(y int, text string, left, width int, style tcell.Style
 }
 
 func (e *Editor) drawLine(origin, y int, text string, left, width int, style tcell.Style, start, end int, spans []syntaxSpan) {
-	col := 0
+	e.drawLineSlice(origin, y, text, wrapRow{end: len(text)}, left, width, style, start, end, spans)
+}
+
+// Draw a byte range of a logical line, keeping its tab stops and style offsets.
+func (e *Editor) drawLineSlice(origin, y int, text string, row wrapRow, left, width int, style tcell.Style, start, end int, spans []syntaxSpan) {
+	col := row.column
 	highlight := style.Background(selectionColor)
-	for i, r := range text {
+	for i, r := range text[row.start:row.end] {
+		i += row.start
 		glyph, size := glyphAt(r, col)
 		x := col - left
 		if x >= width {
@@ -243,7 +268,7 @@ func (e *Editor) drawLine(origin, y int, text string, left, width int, style tce
 		}
 		col += size
 	}
-	if x := col - left; x >= 0 && x < width && start <= len(text) && len(text) < end {
+	if x := col - left; row.end == len(text) && x >= 0 && x < width && start <= len(text) && len(text) < end {
 		e.frame.put(origin+x, y, ' ', 1, highlight)
 	}
 }

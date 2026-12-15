@@ -20,6 +20,9 @@ type Editor struct {
 	options Options
 
 	top, left    int
+	softWrap     bool
+	wrapTop      core.Position
+	wrapGoal     int // Desired screen column plus one; zero means unset.
 	prompt       rune
 	promptCount  int
 	command      string
@@ -48,6 +51,9 @@ type Options struct {
 
 	// DisableForceQuit disables :q! independently of SingleBuffer.
 	DisableForceQuit bool
+
+	// SoftWrap starts with visual line wrapping enabled.
+	SoftWrap bool
 }
 
 // New attaches the editor to an initialized screen and a view with an active
@@ -60,7 +66,7 @@ func New(screen tcell.Screen, view *core.View) *Editor {
 
 // NewWithOptions is like New with explicit editor options.
 func NewWithOptions(screen tcell.Screen, view *core.View, options Options) *Editor {
-	return &Editor{screen: screen, session: view.Session(), view: view, options: options}
+	return &Editor{screen: screen, session: view.Session(), view: view, options: options, softWrap: options.SoftWrap}
 }
 
 // Close stops background work. Call it when done with the editor, before

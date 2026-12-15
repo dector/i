@@ -71,6 +71,15 @@ func (v *View) Move(lineStep, runeStep int) error {
 	return nil
 }
 
+// MoveTo moves to a logical line and UTF-8 byte position, clamped to the buffer.
+func (v *View) MoveTo(pos Position) error {
+	cursor, _, _, err := v.readCursor(pos)
+	if err == nil {
+		v.cursors[v.active] = cursor
+	}
+	return err
+}
+
 // MoveMotion applies a counted motion to the view's active cursor.
 func (v *View) MoveMotion(motion Motion, count int) error {
 	s := v.session

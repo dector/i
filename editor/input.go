@@ -42,10 +42,26 @@ func (e *Editor) key(event *tcell.EventKey) bool {
 		return false
 	}
 	input := e.parser.Feed(e.view.Mode(), key, event.Rune())
+	wrappedArrow := e.softWrap && input.Action == vim.Move && (key == vim.Up || key == vim.Down)
+	switch input.Action {
+	case vim.Ignore, vim.HalfDown, vim.HalfUp, vim.PageDown, vim.PageUp:
+	default:
+		if !wrappedArrow {
+			e.wrapGoal = 0
+		}
+	}
 	var err error
 	switch input.Action {
 	case vim.Move:
-		err = e.view.MoveMotion(input.Motion, input.Count)
+		if wrappedArrow {
+			delta := input.Count
+			if key == vim.Up {
+				delta = -delta
+			}
+			err = e.moveWrapped(delta, false)
+		} else {
+			err = e.view.MoveMotion(input.Motion, input.Count)
+		}
 	case vim.EnterInsert:
 		e.view.StartInsert()
 	case vim.AppendAfter, vim.AppendEnd:
@@ -72,6 +88,15 @@ func (e *Editor) key(event *tcell.EventKey) bool {
 		err = e.view.ShiftIndent(input.Action == vim.Outdent, e.indentSpaces, input.Count)
 	case vim.ToggleVisual, vim.ToggleVisualLine:
 		e.view.ToggleVisual(input.Action == vim.ToggleVisualLine)
+	case vim.ToggleWrap:
+		e.softWrap = !e.softWrap
+		if e.softWrap {
+			e.wrapTop = core.Position{Line: e.top}
+			e.message = "Soft wrap on"
+		} else {
+			e.top, e.left = e.wrapTop.Line, 0
+			e.message = "Soft wrap off"
+		}
 	case vim.PasteBefore, vim.PasteAfter:
 		err = e.view.Paste(input.Action == vim.PasteBefore, input.Count)
 	case vim.Undo, vim.Redo:
@@ -116,6 +141,7 @@ func (e *Editor) pasteEvent(event *tcell.EventPaste) {
 	// The core uses logical LF breaks; preserve a pasted CRLF as one break.
 	text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
 	e.message = ""
+	e.wrapGoal = 0
 	if err := e.view.InsertPastedText(text); err != nil {
 		e.message = err.Error()
 	}
@@ -213,6 +239,13 @@ func (e *Editor) scroll(action vim.Action, count int) error {
 	if action == vim.HalfDown || action == vim.HalfUp {
 		step = max(1, rows/2)
 	}
+	if e.softWrap {
+		delta := step * count
+		if action == vim.HalfUp || action == vim.PageUp {
+			delta = -delta
+		}
+		return e.moveWrapped(delta, true)
+	}
 	info, err := e.session.BufferInfo(e.view.Active())
 	if err != nil {
 		return err
@@ -260,6 +293,7 @@ func (e *Editor) runCommand(command string) (bool, error) {
 			return false, err
 		}
 		e.top, e.left = 0, 0
+		e.wrapTop = core.Position{}
 		return false, nil
 	case "set":
 		arg = strings.Join(strings.Fields(arg), " ")

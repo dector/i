@@ -47,6 +47,7 @@ const (
 	Outdent
 	ToggleVisual
 	ToggleVisualLine
+	ToggleWrap
 	PasteAfter
 	PasteBefore
 	Undo
@@ -78,6 +79,8 @@ const (
 	awaitMotionSuffix
 	awaitReplacement
 	awaitIndentRepeat
+	awaitViewCommand
+	awaitViewOption
 )
 
 type operatorBinding struct {
@@ -109,6 +112,10 @@ func (p *Parser) Pending() string {
 		prefix += "r"
 	case awaitIndentRepeat:
 		prefix += string(p.indentKey)
+	case awaitViewCommand:
+		prefix += ","
+	case awaitViewOption:
+		prefix += ",v"
 	}
 	return prefix
 }
@@ -151,6 +158,17 @@ func (p *Parser) feedCommand(mode core.Mode, key Key, char rune) (Input, bool) {
 	lineNumber := max(1, p.count)
 	count := min(9999, lineNumber) // Bound repeated work, not absolute line jumps.
 	switch p.phase {
+	case awaitViewCommand:
+		if key == Rune && char == 'v' {
+			p.phase = awaitViewOption
+			return Input{}, true
+		}
+		return Input{}, false
+	case awaitViewOption:
+		if key == Rune && char == 'w' {
+			return Input{Action: ToggleWrap}, false
+		}
+		return Input{}, false
 	case awaitReplacement:
 		if key == Tab {
 			return Input{Action: ReplaceRune, Rune: '\t', Count: count}, false
@@ -211,6 +229,11 @@ func (p *Parser) feedFresh(mode core.Mode, key Key, char rune, count int) (Input
 			return Input{}, true
 		}
 		switch char {
+		case ',':
+			if mode == core.Normal && p.count == 0 {
+				p.phase = awaitViewCommand
+				return Input{}, true
+			}
 		case 'r':
 			if !visual {
 				p.phase = awaitReplacement
