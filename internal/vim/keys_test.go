@@ -49,6 +49,9 @@ func TestCommandSequences(t *testing.T) {
 		{`ci"`, core.Normal, Input{Action: OperateTextObject, Operator: core.Change, TextObject: core.TextObject{Delimiter: '"'}, Count: 1}},
 		{"2da)", core.Normal, Input{Action: OperateTextObject, Operator: core.Delete, TextObject: core.TextObject{Delimiter: ')', Around: true}, Count: 2}},
 		{"ya{", core.Normal, Input{Action: OperateTextObject, Operator: core.Yank, TextObject: core.TextObject{Delimiter: '{', Around: true}, Count: 1}},
+		{"cia", core.Normal, Input{Action: OperateTextObject, Operator: core.Change, TextObject: core.TextObject{Delimiter: 'a'}, Count: 1}},
+		{"daa", core.Normal, Input{Action: OperateTextObject, Operator: core.Delete, TextObject: core.TextObject{Delimiter: 'a', Around: true}, Count: 1}},
+		{"yia", core.Normal, Input{Action: OperateTextObject, Operator: core.Yank, TextObject: core.TextObject{Delimiter: 'a'}, Count: 1}},
 		{"cig", core.Normal, Input{}},
 		{"rg", core.Normal, Input{Action: ReplaceRune, Rune: 'g', Count: 1}},
 	} {
