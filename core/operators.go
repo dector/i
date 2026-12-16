@@ -49,6 +49,11 @@ func (v *View) Operate(op Operator, motion Motion, count int) error {
 		}
 	}
 
+	return v.applyOperator(b, op, r, visual)
+}
+
+// applyOperator requires the session lock and a resolved range.
+func (v *View) applyOperator(b *sessionBuffer, op Operator, r operatorRange, visual bool) error {
 	var captured register
 	if r.linewise {
 		end := Position{Line: r.last, Byte: len(b.text.lineText(r.last))}
@@ -69,7 +74,7 @@ func (v *View) Operate(op Operator, motion Motion, count int) error {
 		v.cursors[v.active] = r.start
 	}
 	if captured.linewise || captured.text != "" {
-		s.unnamed = captured
+		v.session.unnamed = captured
 	}
 	if group != nil {
 		v.mode, v.change = Insert, group

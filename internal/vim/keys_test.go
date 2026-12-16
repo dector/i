@@ -46,6 +46,10 @@ func TestCommandSequences(t *testing.T) {
 		{"ygg", core.Normal, Input{Action: Operate, Operator: core.Yank, Motion: core.ToLineNumber, Count: 1}},
 		{"42dgg", core.Normal, Input{Action: Operate, Operator: core.Delete, Motion: core.ToLineNumber, Count: 42}},
 		{"dG", core.Normal, Input{Action: Operate, Operator: core.Delete, Motion: core.ToLastLine, Count: 1}},
+		{`ci"`, core.Normal, Input{Action: OperateTextObject, Operator: core.Change, TextObject: core.TextObject{Delimiter: '"'}, Count: 1}},
+		{"2da)", core.Normal, Input{Action: OperateTextObject, Operator: core.Delete, TextObject: core.TextObject{Delimiter: ')', Around: true}, Count: 2}},
+		{"ya{", core.Normal, Input{Action: OperateTextObject, Operator: core.Yank, TextObject: core.TextObject{Delimiter: '{', Around: true}, Count: 1}},
+		{"cig", core.Normal, Input{}},
 		{"rg", core.Normal, Input{Action: ReplaceRune, Rune: 'g', Count: 1}},
 	} {
 		t.Run(tc.keys, func(t *testing.T) {
@@ -67,7 +71,7 @@ func TestCommandSequences(t *testing.T) {
 }
 
 func TestCancelPendingCommand(t *testing.T) {
-	for _, prefix := range []string{"2", "2d", "2dg", "2r", "2>"} {
+	for _, prefix := range []string{"2", "2d", "2dg", "2r", "2>", "2di"} {
 		t.Run(prefix, func(t *testing.T) {
 			var p Parser
 			for _, r := range prefix {

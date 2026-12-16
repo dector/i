@@ -44,6 +44,7 @@ const (
 	DeleteWordBack
 	DeleteToLineEnd
 	Operate
+	OperateTextObject
 	ReplaceRune
 	OpenAbove
 	OpenBelow
@@ -68,12 +69,13 @@ const (
 )
 
 type Input struct {
-	Action   Action
-	Text     string
-	Rune     rune
-	Motion   core.Motion
-	Operator core.Operator
-	Count    int
+	Action     Action
+	Text       string
+	Rune       rune
+	Motion     core.Motion
+	Operator   core.Operator
+	TextObject core.TextObject
+	Count      int
 }
 
 type commandPhase uint8
@@ -81,6 +83,7 @@ type commandPhase uint8
 const (
 	ready commandPhase = iota
 	awaitOperatorMotion
+	awaitTextObject
 	awaitMotionSuffix
 	awaitReplacement
 	awaitIndentRepeat
@@ -99,6 +102,7 @@ type Parser struct {
 	phase     commandPhase
 	count     int
 	operator  operatorBinding
+	objectKey rune
 	indentKey rune
 }
 
@@ -112,6 +116,8 @@ func (p *Parser) Pending() string {
 		prefix += string(p.operator.key)
 	}
 	switch p.phase {
+	case awaitTextObject:
+		prefix += string(p.objectKey)
 	case awaitMotionSuffix:
 		prefix += "g"
 	case awaitReplacement:
@@ -199,6 +205,12 @@ func (p *Parser) feedCommand(mode core.Mode, key Key, char rune) (Input, bool) {
 			return indentInput(char, count), false
 		}
 		return Input{}, false
+	case awaitTextObject:
+		object := core.TextObject{Delimiter: char, Around: p.objectKey == 'a'}
+		if key == Rune && object.Valid() {
+			return Input{Action: OperateTextObject, Operator: p.operator.op, TextObject: object, Count: count}, false
+		}
+		return Input{}, false
 	case awaitMotionSuffix:
 		if key == Rune && char == 'g' {
 			return p.motionInput(core.ToLineNumber, lineNumber), false
@@ -220,6 +232,10 @@ func (p *Parser) feedCommand(mode core.Mode, key Key, char rune) (Input, bool) {
 		}
 	}
 	if p.phase == awaitOperatorMotion {
+		if key == Rune && (char == 'i' || char == 'a') {
+			p.phase, p.objectKey = awaitTextObject, char
+			return Input{}, true
+		}
 		if key == Rune && char == p.operator.key {
 			return p.motionInput(core.WholeLine, count), false
 		}
