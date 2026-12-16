@@ -25,6 +25,8 @@ const (
 	CtrlU
 	CtrlF
 	CtrlB
+	CtrlW
+	CtrlK
 )
 
 type Action int
@@ -39,6 +41,8 @@ const (
 	InsertText
 	InsertNewline
 	DeleteBack
+	DeleteWordBack
+	DeleteToLineEnd
 	Operate
 	ReplaceRune
 	OpenAbove
@@ -48,6 +52,7 @@ const (
 	ToggleVisual
 	ToggleVisualLine
 	ToggleWrap
+	CenterRow
 	PasteAfter
 	PasteBefore
 	Undo
@@ -81,6 +86,7 @@ const (
 	awaitIndentRepeat
 	awaitViewCommand
 	awaitViewOption
+	awaitCenterRow
 )
 
 type operatorBinding struct {
@@ -116,6 +122,8 @@ func (p *Parser) Pending() string {
 		prefix += ","
 	case awaitViewOption:
 		prefix += ",v"
+	case awaitCenterRow:
+		prefix += "z"
 	}
 	return prefix
 }
@@ -143,6 +151,10 @@ func insertBinding(key Key, char rune) Input {
 		return Input{Action: InsertText, Text: "\t"}
 	case Backspace:
 		return Input{Action: DeleteBack}
+	case CtrlW:
+		return Input{Action: DeleteWordBack}
+	case CtrlK:
+		return Input{Action: DeleteToLineEnd}
 	case Rune:
 		return Input{Action: InsertText, Text: string(char)}
 	}
@@ -158,6 +170,11 @@ func (p *Parser) feedCommand(mode core.Mode, key Key, char rune) (Input, bool) {
 	lineNumber := max(1, p.count)
 	count := min(9999, lineNumber) // Bound repeated work, not absolute line jumps.
 	switch p.phase {
+	case awaitCenterRow:
+		if key == Rune && char == 'z' {
+			return Input{Action: CenterRow}, false
+		}
+		return Input{}, false
 	case awaitViewCommand:
 		if key == Rune && char == 'v' {
 			p.phase = awaitViewOption
@@ -229,6 +246,11 @@ func (p *Parser) feedFresh(mode core.Mode, key Key, char rune, count int) (Input
 			return Input{}, true
 		}
 		switch char {
+		case 'z':
+			if mode == core.Normal && p.count == 0 {
+				p.phase = awaitCenterRow
+				return Input{}, true
+			}
 		case ',':
 			if mode == core.Normal && p.count == 0 {
 				p.phase = awaitViewCommand

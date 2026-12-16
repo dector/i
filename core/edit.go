@@ -41,6 +41,49 @@ func leadingIndent(line string) string {
 	return line[:i]
 }
 
+// DeleteWordBack deletes preceding whitespace and one word, or joins lines at column zero.
+func (v *View) DeleteWordBack() error {
+	cursor, line, rev, err := v.readCursor(v.Cursor())
+	if err != nil {
+		return err
+	}
+	if cursor.Byte == 0 {
+		return v.Backspace()
+	}
+	start := cursor
+	class := wordSpace
+	for start.Byte > 0 {
+		r, size := utf8.DecodeLastRuneInString(line[:start.Byte])
+		prev := runeWordClass(r, false)
+		if class != wordSpace && prev != class {
+			break
+		}
+		start.Byte -= size
+		class = prev
+	}
+	return v.deleteInsertRange(start, cursor, rev)
+}
+
+// DeleteToLineEnd deletes the rest of the line, or just its newline at the end.
+func (v *View) DeleteToLineEnd() error {
+	cursor, line, rev, err := v.readCursor(v.Cursor())
+	if err != nil {
+		return err
+	}
+	end := Position{Line: cursor.Line, Byte: len(line)}
+	if cursor == end {
+		info, err := v.session.BufferInfo(v.active)
+		if err != nil {
+			return err
+		}
+		if cursor.Line+1 >= info.LineCount {
+			return nil
+		}
+		end = Position{Line: cursor.Line + 1}
+	}
+	return v.deleteInsertRange(cursor, end, rev)
+}
+
 // OpenLine inserts an indented line above or below the cursor and starts Insert mode.
 func (v *View) OpenLine(above bool) error {
 	cursor, line, rev, err := v.readCursor(v.Cursor())

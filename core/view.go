@@ -151,7 +151,11 @@ func (v *View) Backspace() error {
 	} else {
 		return nil
 	}
-	if _, err := v.session.replace(v.active, rev, start, cursor, "", v.change); err != nil {
+	return v.deleteInsertRange(start, cursor, rev)
+}
+
+func (v *View) deleteInsertRange(start, end Position, rev Revision) error {
+	if _, err := v.session.replace(v.active, rev, start, end, "", v.change); err != nil {
 		return err
 	}
 	v.cursors[v.active] = start

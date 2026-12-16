@@ -248,6 +248,10 @@ func (b *Buffer) wordClassAt(p Position, big bool) wordClass {
 		return wordSpace
 	}
 	r, _ := utf8.DecodeRuneInString(line[p.Byte:])
+	return runeWordClass(r, big)
+}
+
+func runeWordClass(r rune, big bool) wordClass {
 	if unicode.IsSpace(r) {
 		return wordSpace
 	}

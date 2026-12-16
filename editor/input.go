@@ -44,7 +44,7 @@ func (e *Editor) key(event *tcell.EventKey) bool {
 	input := e.parser.Feed(e.view.Mode(), key, event.Rune())
 	wrappedArrow := e.softWrap && input.Action == vim.Move && (key == vim.Up || key == vim.Down)
 	switch input.Action {
-	case vim.Ignore, vim.HalfDown, vim.HalfUp, vim.PageDown, vim.PageUp:
+	case vim.Ignore, vim.HalfDown, vim.HalfUp, vim.PageDown, vim.PageUp, vim.CenterRow:
 	default:
 		if !wrappedArrow {
 			e.wrapGoal = 0
@@ -78,6 +78,10 @@ func (e *Editor) key(event *tcell.EventKey) bool {
 		err = e.view.InsertNewline()
 	case vim.DeleteBack:
 		err = e.view.Backspace()
+	case vim.DeleteWordBack:
+		err = e.view.DeleteWordBack()
+	case vim.DeleteToLineEnd:
+		err = e.view.DeleteToLineEnd()
 	case vim.Operate:
 		err = e.view.Operate(input.Operator, input.Motion, input.Count)
 	case vim.ReplaceRune:
@@ -111,6 +115,8 @@ func (e *Editor) key(event *tcell.EventKey) bool {
 		}
 	case vim.HalfDown, vim.HalfUp, vim.PageDown, vim.PageUp:
 		err = e.scroll(input.Action, input.Count)
+	case vim.CenterRow:
+		err = e.centerRow()
 	case vim.SearchPrompt:
 		e.prompt, e.promptCount = input.Rune, input.Count
 	case vim.SearchNext, vim.SearchPrevious:
@@ -192,6 +198,10 @@ func translateKey(event *tcell.EventKey) (vim.Key, bool) {
 		return vim.CtrlF, true
 	case tcell.KeyCtrlB:
 		return vim.CtrlB, true
+	case tcell.KeyCtrlW:
+		return vim.CtrlW, true
+	case tcell.KeyCtrlK:
+		return vim.CtrlK, true
 	default:
 		return 0, false
 	}
@@ -259,6 +269,29 @@ func (e *Editor) scroll(action vim.Action, count int) error {
 		return err
 	}
 	e.top = max(0, min(e.top+delta, info.LineCount-rows))
+	return nil
+}
+
+func (e *Editor) centerRow() error {
+	width, height := e.screen.Size()
+	if width < 1 || height < 2 {
+		return nil
+	}
+	middle := (height - 1) / 2 // Exclude the status row.
+	cursor := e.view.Cursor()
+	if !e.softWrap {
+		e.top = max(0, cursor.Line-middle)
+		return nil
+	}
+	w, err := e.newWrapLayout(e.view.Active(), width)
+	if err != nil {
+		return err
+	}
+	top, _ := w.advance(w.point(cursor), -middle)
+	if w.err != nil {
+		return w.err
+	}
+	e.wrapTop = w.position(top)
 	return nil
 }
 
