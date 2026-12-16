@@ -1,16 +1,17 @@
 package core
 
-// TextObject selects the contents of a delimiter pair, or the pair itself
-// when Around is set. Either side of a bracket pair can be used as Delimiter.
+// TextObject selects the contents of a delimiter pair or tag, including the
+// delimiters when Around is set. Delimiter is a quote, either side of a bracket
+// pair, or 't' for a tag.
 type TextObject struct {
 	Delimiter rune
 	Around    bool
 }
 
-// Valid reports whether the delimiter is supported.
+// Valid reports whether the text object is supported.
 func (o TextObject) Valid() bool {
 	open, _ := bracketPair(o.Delimiter)
-	return open != 0 || isQuote(o.Delimiter)
+	return open != 0 || isQuote(o.Delimiter) || o.Delimiter == 't'
 }
 
 func bracketPair(delimiter rune) (open, close byte) {
@@ -31,8 +32,8 @@ func isQuote(ch rune) bool {
 	return ch == '"' || ch == '\'' || ch == '`'
 }
 
-// OperateTextObject applies an operator to a paired text object in Normal mode.
-// A bracket count selects an enclosing pair; quotes support one pair only.
+// OperateTextObject applies an operator to a text object in Normal mode.
+// A bracket or tag count selects an enclosing pair; quotes support one pair only.
 // If no pair matches, the buffer, view, and register are unchanged.
 func (v *View) OperateTextObject(op Operator, object TextObject, count int) error {
 	if op != Delete && op != Change && op != Yank {
@@ -60,6 +61,9 @@ func (v *View) OperateTextObject(op Operator, object TextObject, count int) erro
 }
 
 func (b *Buffer) textObjectRange(from Position, object TextObject, count int) (operatorRange, bool) {
+	if object.Delimiter == 't' {
+		return b.tagObjectRange(from, object.Around, count)
+	}
 	var start, end Position
 	var ok bool
 	if open, close := bracketPair(object.Delimiter); open != 0 {
