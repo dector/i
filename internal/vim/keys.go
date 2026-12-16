@@ -343,7 +343,7 @@ func commandBinding(mode core.Mode, key Key, char rune, count int) Input {
 		return Input{Action: PageUp, Count: count}
 	case Rune:
 		switch char {
-		case '/', '?':
+		case '/', '?', 'f', 'F':
 			return Input{Action: SearchPrompt, Rune: char, Count: count}
 		case 'n':
 			return Input{Action: SearchNext, Count: count}

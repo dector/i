@@ -224,9 +224,12 @@ func (e *Editor) promptKey(event *tcell.EventKey) bool {
 		e.prompt, e.command = 0, ""
 		var quit bool
 		var err error
-		if prompt == ':' {
+		switch prompt {
+		case ':':
 			quit, err = e.runCommand(command)
-		} else {
+		case 'f', 'F':
+			err = e.view.FindOnLine(command, prompt == 'F', e.promptCount)
+		default:
 			err = e.view.Search(command, prompt == '?', e.promptCount)
 		}
 		if err != nil {
