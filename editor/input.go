@@ -86,6 +86,8 @@ func (e *Editor) key(event *tcell.EventKey) bool {
 		err = e.view.Operate(input.Operator, input.Motion, input.Count)
 	case vim.OperateTextObject:
 		err = e.view.OperateTextObject(input.Operator, input.TextObject, input.Count)
+	case vim.SelectTextObject:
+		err = e.view.SelectTextObject(input.TextObject, input.Count)
 	case vim.ReplaceRune:
 		err = e.view.ReplaceRunes(input.Rune, input.Count)
 	case vim.OpenAbove, vim.OpenBelow:

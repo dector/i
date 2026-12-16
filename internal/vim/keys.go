@@ -45,6 +45,7 @@ const (
 	DeleteToLineEnd
 	Operate
 	OperateTextObject
+	SelectTextObject
 	ReplaceRune
 	OpenAbove
 	OpenBelow
@@ -208,6 +209,9 @@ func (p *Parser) feedCommand(mode core.Mode, key Key, char rune) (Input, bool) {
 	case awaitTextObject:
 		object := core.TextObject{Delimiter: char, Around: p.objectKey == 'a'}
 		if key == Rune && object.Valid() {
+			if p.operator.key == 0 {
+				return Input{Action: SelectTextObject, TextObject: object, Count: count}, false
+			}
 			return Input{Action: OperateTextObject, Operator: p.operator.op, TextObject: object, Count: count}, false
 		}
 		return Input{}, false
@@ -262,6 +266,11 @@ func (p *Parser) feedFresh(mode core.Mode, key Key, char rune, count int) (Input
 			return Input{}, true
 		}
 		switch char {
+		case 'i', 'a':
+			if visual {
+				p.phase, p.objectKey = awaitTextObject, char
+				return Input{}, true
+			}
 		case 'z':
 			if mode == core.Normal && p.count == 0 {
 				p.phase = awaitCenterRow

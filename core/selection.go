@@ -23,6 +23,40 @@ func (v *View) ToggleVisual(linewise bool) {
 	v.SetMode(mode)
 }
 
+// SelectTextObject replaces the Visual selection with a characterwise object.
+// A missing or empty object leaves the current selection unchanged.
+func (v *View) SelectTextObject(object TextObject, count int) error {
+	if v.mode != Visual && v.mode != VisualLine {
+		return nil
+	}
+	s := v.session
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	b := s.buffers[v.active]
+	if b == nil {
+		return ErrUnknownBuffer
+	}
+	from := v.Cursor()
+	if !b.text.validPosition(from) {
+		return ErrInvalidRange
+	}
+	r, ok := b.text.textObjectRange(from, object, max(1, count))
+	if !ok || r.start == r.end {
+		return nil
+	}
+	// Convert the half-open object end to the inclusive Visual cursor.
+	end := r.end
+	if end.Byte == 0 {
+		end.Line--
+		end.Byte = len(b.text.lineText(end.Line)) // Select the line break.
+	} else {
+		end = b.text.offsetRune(end, -1)
+	}
+	v.anchor, v.cursors[v.active] = r.start, end
+	v.SetMode(Visual)
+	return nil
+}
+
 // Selection returns the range the UI should highlight.
 func (v *View) Selection() (Selection, bool) {
 	if v.mode != Visual && v.mode != VisualLine {
