@@ -321,6 +321,8 @@ func commandBinding(mode core.Mode, key Key, char rune, count int) Input {
 			return Input{Action: Move, Motion: core.ToDown, Count: count * 5}
 		case 'K':
 			return Input{Action: Move, Motion: core.ToUp, Count: count * 5}
+		case '%':
+			return Input{Action: Move, Motion: core.ToMatchingBracket, Count: 1}
 		}
 	}
 	if motion, ok := keyMotion(key, char); ok {

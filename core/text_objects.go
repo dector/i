@@ -116,23 +116,14 @@ func nextQuote(line string, from int, quote byte) int {
 func (b *Buffer) enclosingBrackets(from Position, open, close byte, count int) (Position, Position, bool) {
 	var opens []Position
 	for lineNo := 0; lineNo < b.LineCount(); lineNo++ {
-		line := b.lineText(lineNo)
-		escaped := false
-		for i := 0; i < len(line); i++ {
+		if lineNo > from.Line && len(opens) == 0 {
+			break
+		}
+		for i, ch := range lineBrackets(b.lineText(lineNo)) {
 			pastCursor := lineNo > from.Line || lineNo == from.Line && i > from.Byte
 			if pastCursor && len(opens) == 0 {
 				return Position{}, Position{}, false
 			}
-			ch := line[i]
-			if isQuote(rune(ch)) && !escaped {
-				// Only skip complete same-line quotes, not the rest of a line
-				// after a lone apostrophe or unfinished string.
-				if end := nextQuote(line, i+1, ch); end >= 0 {
-					i = end
-					continue
-				}
-			}
-			escaped = !escaped && ch == '\\'
 			switch ch {
 			case open:
 				opens = append(opens, Position{Line: lineNo, Byte: i})

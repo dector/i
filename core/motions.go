@@ -27,10 +27,11 @@ const (
 	ToLineStart
 	ToLineEnd
 	WholeLine
-	PrevWordStart    // b
-	PrevBigWordStart // B
-	ToLineNumber     // gg or counted G; count is a one-based line number
-	ToLastLine       // uncounted G
+	PrevWordStart     // b
+	PrevBigWordStart  // B
+	ToLineNumber      // gg or counted G; count is a one-based line number
+	ToLastLine        // uncounted G
+	ToMatchingBracket // %
 )
 
 // WordTarget returns the motion's destination without changing the buffer.
@@ -114,6 +115,8 @@ func (b *Buffer) motionTarget(from Position, motion Motion, count int) (Position
 		return b.offsetRune(from, count), nil
 	case ToLineStart:
 		return Position{Line: from.Line}, nil
+	case ToMatchingBracket:
+		return b.matchingBracket(from), nil
 	case ToLineEnd:
 		return b.lastRune(from.Line + min(count-1, b.LineCount()-1-from.Line)), nil
 	case ToLineNumber, ToLastLine:
