@@ -1,8 +1,8 @@
 package core
 
-// TextObject selects the contents of a delimiter pair or tag, including the
-// delimiters when Around is set. Delimiter is a quote, either side of a bracket
-// pair, or 't' for a tag.
+// TextObject selects a paired region, tag, or word. Delimiter is a quote,
+// either side of a bracket pair, 't' for a tag, or 'w' for a word. Around
+// includes the paired delimiters or adjacent word whitespace.
 type TextObject struct {
 	Delimiter rune
 	Around    bool
@@ -11,7 +11,7 @@ type TextObject struct {
 // Valid reports whether the text object is supported.
 func (o TextObject) Valid() bool {
 	open, _ := bracketPair(o.Delimiter)
-	return open != 0 || isQuote(o.Delimiter) || o.Delimiter == 't'
+	return open != 0 || isQuote(o.Delimiter) || o.Delimiter == 't' || o.Delimiter == 'w'
 }
 
 func bracketPair(delimiter rune) (open, close byte) {
@@ -33,7 +33,7 @@ func isQuote(ch rune) bool {
 }
 
 // OperateTextObject applies an operator to a text object in Normal mode.
-// A bracket or tag count selects an enclosing pair; quotes support one pair only.
+// A bracket or tag count selects an enclosing pair; quotes and words are uncounted.
 // If no pair matches, the buffer, view, and register are unchanged.
 func (v *View) OperateTextObject(op Operator, object TextObject, count int) error {
 	if op != Delete && op != Change && op != Yank {
@@ -61,8 +61,14 @@ func (v *View) OperateTextObject(op Operator, object TextObject, count int) erro
 }
 
 func (b *Buffer) textObjectRange(from Position, object TextObject, count int) (operatorRange, bool) {
-	if object.Delimiter == 't' {
+	switch object.Delimiter {
+	case 't':
 		return b.tagObjectRange(from, object.Around, count)
+	case 'w':
+		if count != 1 {
+			return operatorRange{}, false
+		}
+		return b.wordObjectRange(from, object.Around)
 	}
 	var start, end Position
 	var ok bool
@@ -80,6 +86,37 @@ func (b *Buffer) textObjectRange(from Position, object TextObject, count int) (o
 		start.Byte++
 	}
 	return operatorRange{start: start, end: end, cursor: start}, true
+}
+
+func (b *Buffer) wordObjectRange(from Position, around bool) (operatorRange, bool) {
+	class := b.wordClassAt(from, false)
+	if class == wordSpace || class == wordEmptyLine {
+		return operatorRange{}, false
+	}
+	start := b.scanWordClassLeft(from, class)
+	end := b.afterRune(b.wordEndAtOrAfter(from, false))
+	if around {
+		wordEnd := end
+		for size := len(b.lineText(end.Line)); end.Byte < size && b.wordClassAt(end, false) == wordSpace; {
+			end = b.afterRune(end)
+		}
+		if end == wordEnd {
+			start = b.scanWordClassLeft(start, wordSpace)
+		}
+	}
+	return operatorRange{start: start, end: end, cursor: start}, true
+}
+
+// scanWordClassLeft consumes adjacent runes of the given class on this line.
+func (b *Buffer) scanWordClassLeft(p Position, class wordClass) Position {
+	for p.Byte > 0 {
+		prev := b.offsetRune(p, -1)
+		if b.wordClassAt(prev, false) != class {
+			break
+		}
+		p = prev
+	}
+	return p
 }
 
 func (b *Buffer) quotePair(from Position, quote byte) (Position, Position, bool) {
