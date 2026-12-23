@@ -32,6 +32,7 @@ const (
 	ToLineNumber      // gg or counted G; count is a one-based line number
 	ToLastLine        // uncounted G
 	ToMatchingBracket // %
+	ToFirstNonblank   // _
 )
 
 // WordTarget returns the motion's destination without changing the buffer.
@@ -119,18 +120,16 @@ func (b *Buffer) motionTarget(from Position, motion Motion, count int) (Position
 		return b.matchingBracket(from), nil
 	case ToLineEnd:
 		return b.lastRune(from.Line + min(count-1, b.LineCount()-1-from.Line)), nil
+	case ToFirstNonblank:
+		line := from.Line + min(count-1, b.LineCount()-1-from.Line)
+		return b.firstNonblank(line), nil
 	case ToLineNumber, ToLastLine:
 		last := b.fileLineCount() - 1
 		line := last
 		if motion == ToLineNumber {
 			line = min(count-1, last)
 		}
-		for col, r := range b.lineText(line) {
-			if r != ' ' && r != '\t' {
-				return Position{Line: line, Byte: col}, nil
-			}
-		}
-		return b.lastRune(line), nil
+		return b.firstNonblank(line), nil
 	case ToDown, ToUp:
 		line := from.Line
 		if motion == ToDown {
@@ -147,6 +146,15 @@ func (b *Buffer) motionTarget(from Position, motion Motion, count int) (Position
 	default:
 		return Position{}, ErrInvalidMotion
 	}
+}
+
+func (b *Buffer) firstNonblank(line int) Position {
+	text := b.lineText(line)
+	col := len(leadingIndent(text))
+	if col == len(text) {
+		return b.lastRune(line)
+	}
+	return Position{Line: line, Byte: col}
 }
 
 // The boolean distinguishes a word boundary from running out of text.

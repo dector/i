@@ -64,6 +64,8 @@ func (e *Editor) key(event *tcell.EventKey) bool {
 		}
 	case vim.EnterInsert:
 		e.view.StartInsert()
+	case vim.EnterInsertAtFirstNonblank:
+		err = e.view.StartInsertAtFirstNonblank()
 	case vim.AppendAfter, vim.AppendEnd:
 		err = e.view.StartAppend(input.Action == vim.AppendEnd)
 	case vim.EnterNormal:
@@ -192,6 +194,10 @@ func translateKey(event *tcell.EventKey) (vim.Key, bool) {
 		return vim.Up, true
 	case tcell.KeyRight:
 		return vim.Right, true
+	case tcell.KeyHome:
+		return vim.Home, event.Modifiers() == tcell.ModNone
+	case tcell.KeyEnd:
+		return vim.End, event.Modifiers() == tcell.ModNone
 	case tcell.KeyCtrlR:
 		return vim.CtrlR, true
 	case tcell.KeyCtrlD:

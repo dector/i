@@ -5,6 +5,18 @@ import (
 	"unicode/utf8"
 )
 
+// StartInsertAtFirstNonblank starts Insert mode just after the line's indentation.
+func (v *View) StartInsertAtFirstNonblank() error {
+	cursor, line, _, err := v.readCursor(v.Cursor())
+	if err != nil {
+		return err
+	}
+	cursor.Byte = len(leadingIndent(line))
+	v.cursors[v.active] = cursor
+	v.StartInsert()
+	return nil
+}
+
 // StartAppend starts Insert mode after the cursor or at the end of its line.
 func (v *View) StartAppend(atEnd bool) error {
 	cursor, line, _, err := v.readCursor(v.Cursor())

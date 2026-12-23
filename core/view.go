@@ -93,6 +93,9 @@ func (v *View) MoveMotion(motion Motion, count int) error {
 	if err != nil {
 		return err
 	}
+	if v.mode == Insert && motion == ToLineEnd {
+		target = b.text.afterRune(target)
+	}
 	v.cursors[v.active] = target
 	return nil
 }

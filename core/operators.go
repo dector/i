@@ -96,7 +96,7 @@ func (b *Buffer) operatorRange(from Position, op Operator, motion Motion, count 
 		return operatorRange{}, ErrInvalidRange
 	}
 	r := operatorRange{start: from, end: from, cursor: from}
-	if motion == WholeLine {
+	if motion == WholeLine || motion == ToFirstNonblank {
 		last := from.Line + min(count-1, b.LineCount()-1-from.Line)
 		return b.lineOperatorRange(op, from.Line, last), nil
 	}

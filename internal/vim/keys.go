@@ -27,6 +27,8 @@ const (
 	CtrlB
 	CtrlW
 	CtrlK
+	Home
+	End
 )
 
 type Action int
@@ -67,6 +69,7 @@ const (
 	SearchNext
 	SearchPrevious
 	Command
+	EnterInsertAtFirstNonblank
 )
 
 type Input struct {
@@ -164,6 +167,9 @@ func insertBinding(key Key, char rune) Input {
 		return Input{Action: DeleteToLineEnd}
 	case Rune:
 		return Input{Action: InsertText, Text: string(char)}
+	}
+	if input := lineBoundaryBinding(key); input.Action != Ignore {
+		return input
 	}
 	if motion, ok := keyMotion(key, 0); ok {
 		return Input{Action: Move, Motion: motion, Count: 1}
@@ -314,6 +320,9 @@ func (p *Parser) takeCount(char rune) bool {
 }
 
 func commandBinding(mode core.Mode, key Key, char rune, count int) Input {
+	if input := lineBoundaryBinding(key); input.Action != Ignore {
+		return input
+	}
 	// These jumps are standalone commands, not operator motions.
 	if key == Rune {
 		switch char {
@@ -363,6 +372,8 @@ func commandBinding(mode core.Mode, key Key, char rune, count int) Input {
 		switch char {
 		case 'i':
 			return Input{Action: EnterInsert}
+		case 'I':
+			return Input{Action: EnterInsertAtFirstNonblank}
 		case 'a':
 			return Input{Action: AppendAfter}
 		case 'A':
@@ -413,6 +424,17 @@ func operatorFor(char rune) (core.Operator, bool) {
 	}
 }
 
+// Home and End are standalone moves on the current line, even with a count.
+func lineBoundaryBinding(key Key) Input {
+	switch key {
+	case Home:
+		return Input{Action: Move, Motion: core.ToLineStart, Count: 1}
+	case End:
+		return Input{Action: Move, Motion: core.ToLineEnd, Count: 1}
+	}
+	return Input{}
+}
+
 func keyMotion(key Key, char rune) (core.Motion, bool) {
 	switch key {
 	case Left:
@@ -437,6 +459,8 @@ func keyMotion(key Key, char rune) (core.Motion, bool) {
 			return core.ToLineStart, true
 		case '$':
 			return core.ToLineEnd, true
+		case '_':
+			return core.ToFirstNonblank, true
 		case 'w':
 			return core.WordStart, true
 		case 'e':
